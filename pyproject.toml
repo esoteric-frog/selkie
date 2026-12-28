@@ -1,0 +1,42 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "selkie"
+version = "0.1.0"
+description = "Local-first personal job search, fit scoring, resume tailoring, and application hub"
+requires-python = ">=3.11"
+dependencies = [
+    "fastapi",
+    "uvicorn[standard]",
+    "pydantic>=2.0",
+    "pydantic-settings",
+    "jinja2",
+    "python-multipart",
+    "httpx",
+    "pyyaml",
+    "python-jobspy",
+    "openrouteservice",
+    "rendercv[full]",
+    "playwright",
+    "google-api-python-client",
+    "google-auth-oauthlib",
+]
+
+[project.scripts]
+selkie = "selkie.cli:main"
+
+[project.optional-dependencies]
+dev = [
+    "pytest",
+    "pytest-asyncio",
+]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
+asyncio_default_fixture_loop_scope = "function"

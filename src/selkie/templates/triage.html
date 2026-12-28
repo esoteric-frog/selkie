@@ -1,0 +1,658 @@
+{% extends "base.html" %}
+
+{% block title %}Triage queue | Selkie{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <h1 class="page-title">Triage queue</h1>
+
+  <div class="page-actions">
+    {% if has_sample_jobs %}
+    <form method="post" action="/jobs/clear-samples">
+      <button type="submit" class="btn btn-sm">Clear samples</button>
+    </form>
+    {% elif not has_real_jobs %}
+    <form method="post" action="/jobs/seed-sample">
+      <button type="submit" class="btn btn-sm" aria-label="Load sample jobs">Sample jobs</button>
+    </form>
+    {% endif %}
+
+    {% if scan_state.running %}
+    <form method="post" action="/jobs/scan/stop" id="stop-scan-form">
+      <button type="submit" class="btn btn-danger btn-sm" id="stop-scan-btn">Stop</button>
+    </form>
+    {% else %}
+    <form method="post" action="/jobs/scan" id="scan-jobs-form">
+      <button type="submit" class="btn btn-primary btn-sm" id="scan-jobs-btn">
+        <span class="btn-spinner" id="scan-jobs-spinner" hidden aria-hidden="true"></span>
+        <span id="scan-jobs-label">Scan jobs</span>
+      </button>
+    </form>
+    {% endif %}
+  </div>
+</div>
+
+{% if scan_state.last_error and not scan_state.running %}
+<p class="glass-card" role="alert">Scan failed: {{ scan_state.last_error }}</p>
+{% elif scan_state.stopped and not scan_state.running %}
+<p class="glass-card" role="status">Scan stopped.</p>
+{% elif scan_state.rounds > 0 and scan_state.scraped == 0 and not scan_state.running %}
+<p class="glass-card" role="status">Scan finished: found 0 jobs.</p>
+{% endif %}
+
+<section class="glass-card scan-loading-card" id="scan-loading-card" {% if not scan_state.running %}hidden{% endif %} aria-live="polite" data-scanning="{{ '1' if scan_state.running else '0' }}" data-accepted="{{ scan_state.accepted }}" data-enriched="{{ scan_state.enriched }}" data-pending-overviews="{{ pending_overviews_count }}">
+  <div class="scan-loading-head" style="justify-content:space-between;">
+    <div style="display:flex; flex-wrap:wrap; align-items:center; gap:8px;">
+      <span class="btn-spinner is-accent" aria-hidden="true"></span>
+      <strong id="scan-status-title">{% if scan_state.stopping %}Stopping scan...{% else %}Scanning job boards...{% endif %}</strong>
+      <span class="small-text muted" id="scan-status-detail">
+        {% if scan_state.rounds > 0 %}
+        Round {{ scan_state.rounds }}: {{ scan_state.accepted }} accepted, {{ scan_state.scraped }} checked.
+        {% else %}
+        Checking Indeed and Glassdoor against your filters. Click Stop anytime.
+        {% endif %}
+      </span>
+    </div>
+    {% if scan_state.running %}
+    <form method="post" action="/jobs/scan/stop">
+      <button type="submit" class="btn btn-danger btn-sm">Stop</button>
+    </form>
+    {% endif %}
+  </div>
+  <div class="scan-progress-track" role="progressbar" aria-label="Scanning jobs">
+    <div class="scan-progress-bar"></div>
+  </div>
+</section>
+
+<form method="post" action="/settings/blocked-titles" class="pill-row" aria-label="Block a job title word">
+  <input type="hidden" name="next_url" value="{{ here }}">
+  <label for="quick-block" class="sr-only">Block a title word</label>
+  <input id="quick-block" name="words" type="text" class="input input-sm" placeholder="Block a title word" required>
+  <button type="submit" class="btn btn-sm">Block</button>
+</form>
+
+<form method="get" action="/" class="glass-card filter-toolbar" aria-label="Filter and sort jobs">
+  <div class="filter-toolbar-row">
+    <label for="job-search-q" class="sr-only">Search jobs</label>
+    <input
+      id="job-search-q"
+      name="q"
+      type="search"
+      class="input input-sm"
+      value="{{ search_query }}"
+      placeholder="Filter title, company, or city..."
+    >
+
+    <label for="status-filter" class="sr-only">Stage</label>
+    <select id="status-filter" name="status" class="select select-sm" onchange="submitOnChange(this)">
+      <option value="queued" {% if status_filter == 'queued' %}selected{% endif %}>Queued</option>
+      <option value="drafting" {% if status_filter == 'drafting' %}selected{% endif %}>Review</option>
+      <option value="ready_to_submit" {% if status_filter == 'ready_to_submit' %}selected{% endif %}>Ready to submit</option>
+      <option value="applied" {% if status_filter == 'applied' %}selected{% endif %}>Applied</option>
+      <option value="interviewing" {% if status_filter == 'interviewing' %}selected{% endif %}>Interviewing</option>
+      <option value="offer" {% if status_filter == 'offer' %}selected{% endif %}>Offer</option>
+      <option value="rejected" {% if status_filter == 'rejected' %}selected{% endif %}>Rejected</option>
+      <option value="archived" {% if status_filter == 'archived' %}selected{% endif %}>Archived</option>
+      <option value="all" {% if status_filter == 'all' %}selected{% endif %}>All stages</option>
+    </select>
+
+    <label for="schedule-filter" class="sr-only">Schedule</label>
+    <select id="schedule-filter" name="schedule" class="select select-sm" onchange="submitOnChange(this)">
+      <option value="all" {% if schedule_filter == 'all' %}selected{% endif %}>All schedules</option>
+      <option value="part_time" {% if schedule_filter == 'part_time' %}selected{% endif %}>Part-time</option>
+      <option value="full_time" {% if schedule_filter == 'full_time' %}selected{% endif %}>Full-time</option>
+    </select>
+
+    <label for="sort-filter" class="sr-only">Sort by</label>
+    <select id="sort-filter" name="sort" class="select select-sm" onchange="submitOnChange(this)">
+      <option value="fit" {% if sort_by == 'fit' %}selected{% endif %}>Sort: Fit score</option>
+      <option value="hourly_desc" {% if sort_by == 'hourly_desc' %}selected{% endif %}>Sort: Hourly pay</option>
+      <option value="pay_desc" {% if sort_by == 'pay_desc' %}selected{% endif %}>Sort: Monthly net</option>
+      <option value="drive_asc" {% if sort_by == 'drive_asc' %}selected{% endif %}>Sort: Shortest drive</option>
+      <option value="newest" {% if sort_by == 'newest' %}selected{% endif %}>Sort: Newest</option>
+    </select>
+
+    <label class="toggle-label" title="Hide jobs missing pay or weekly hours">
+      <input
+        type="checkbox"
+        name="hide_unverified"
+        value="1"
+        {% if hide_unverified %}checked{% endif %}
+        onchange="submitOnChange(this)"
+      >
+      <span>Hide unverified</span>
+    </label>
+
+    <button type="submit" class="btn btn-sm">Apply</button>
+    {% if search_query or schedule_filter != 'all' or sort_by != 'fit' or hide_unverified or status_filter != 'queued' %}
+    <a href="/" class="text-action-btn">Reset</a>
+    {% endif %}
+  </div>
+</form>
+
+<details class="glass-card" id="add-job-box">
+  <summary>Add a job you found</summary>
+  <form method="post" action="/jobs/add" class="form-stack">
+    <div class="form-grid">
+      <div><label class="field-label" for="add-url">Job link</label><input id="add-url" name="url" type="url" class="input" pattern="[Hh][Tt][Tt][Pp][Ss]?://[^\/?#\s].*" title="A web link that starts with http:// or https://" required></div>
+      <div><label class="field-label" for="add-title">Job title</label><input id="add-title" name="title" type="text" class="input" pattern=".*\S.*" required></div>
+      <div><label class="field-label" for="add-company">Company</label><input id="add-company" name="company" type="text" class="input"></div>
+      <div><label class="field-label" for="add-location">Location</label><input id="add-location" name="location" type="text" class="input"></div>
+    </div>
+    <label class="field-label" for="add-description">Job description</label>
+    <textarea id="add-description" name="description" class="input" rows="6"></textarea>
+    <button type="submit" class="btn btn-primary btn-sm">Add to queue</button>
+  </form>
+</details>
+
+<div class="triage-split">
+  <section class="triage-list" aria-label="Job cards">
+    {% if not jobs %}
+    <div class="glass-card">
+      <h2 class="section-heading">No jobs match this view</h2>
+      <p class="muted small-text" style="margin:0;">
+        Click <strong>Scan jobs</strong> to search boards using your preferences{% if not has_sample_jobs and not has_real_jobs %}, or click
+        <strong>Sample jobs</strong> to preview the workflow locally{% endif %}.
+      </p>
+    </div>
+    {% endif %}
+
+    {% set board_names = {
+      "zip_recruiter": "ZipRecruiter",
+      "indeed": "Indeed",
+      "linkedin": "LinkedIn",
+      "glassdoor": "Glassdoor",
+      "google": "Google"
+    } %}
+
+    {% for job in jobs %}
+    {% set meets_floor = (job.monthly_net_max is not none and job.monthly_net_max >= prefs.min_monthly_take_home) %}
+    {% set unlisted_comp = (job.missing_pay or job.missing_hours or job.monthly_net_max is none) %}
+    {% set board_label = board_names.get(job.source_board, job.source_board.replace('_', ' ')|title) if job.source_board else None %}
+    <article class="glass-card is-interactive" id="job-card-{{ job.id }}" data-job-id="{{ job.id }}">
+      <div class="job-card-head">
+        <div>
+          <h2 class="job-title">
+            <a href="/jobs/{{ job.id }}">{{ job.title }}</a>
+          </h2>
+          <p class="job-company">
+            {{ job.company or "Unknown company" }}{% if job.location_raw %} &middot; {{ job.location_raw }}{% endif %}
+          </p>
+        </div>
+
+        <div class="pill-row">
+          {% if status_filter != 'queued' %}
+          <span class="pill">{{ job.status|stage_label }}</span>
+          {% endif %}
+          {% if job.ai_fit_score is not none %}
+          <span class="fit-readout num" title="AI fit score">{{ "%.1f"|format(job.ai_fit_score) }}</span>
+          {% endif %}
+        </div>
+      </div>
+
+      {% if job.ai_day_to_day %}
+      <p class="job-overview">{{ job.ai_day_to_day }}</p>
+      {% endif %}
+
+      <p class="meta-line">
+        {% if board_label %}
+        <span>{{ board_label }}</span>
+        <span class="meta-sep" aria-hidden="true">&middot;</span>
+        {% endif %}
+        {% set part_label_is_wrong = job.is_full_time and "part" in (job.employment_type or "")|lower %}
+        {% set schedule_label = (job.employment_type if not part_label_is_wrong) or ("Full-time" if job.is_full_time else "Part-time" if job.hours_per_week_min is not none or job.hours_per_week_max is not none else "") %}
+        {% if schedule_label %}
+        <span>{{ schedule_label }}</span>
+        <span class="meta-sep" aria-hidden="true">&middot;</span>
+        {% endif %}
+        <span class="num">
+          {% if job.hours_per_week_min is not none and job.hours_per_week_max is not none %}
+            {% if job.hours_per_week_min == job.hours_per_week_max %}
+              {{ "%.0f"|format(job.hours_per_week_min) }} hrs/wk
+            {% else %}
+              {{ "%.0f"|format(job.hours_per_week_min) }}-{{ "%.0f"|format(job.hours_per_week_max) }} hrs/wk
+            {% endif %}
+          {% elif job.hours_per_week_min is not none %}
+            {{ "%.0f"|format(job.hours_per_week_min) }} hrs/wk
+          {% elif job.hours_per_week_max is not none %}
+            {{ "%.0f"|format(job.hours_per_week_max) }} hrs/wk
+          {% else %}
+            Hours unlisted
+          {% endif %}
+        </span>
+        {% if job.drive_minutes is not none %}
+        <span class="meta-sep" aria-hidden="true">&middot;</span>
+          {% if job.lat is not none and job.lng is not none %}
+          <button
+            type="button"
+            class="meta-link focus-map-btn num"
+            data-job-id="{{ job.id }}"
+            data-lat="{{ job.lat }}"
+            data-lng="{{ job.lng }}"
+          >{{ "%.0f"|format(job.drive_minutes) }} min drive</button>
+          {% else %}
+          <span class="num">{{ "%.0f"|format(job.drive_minutes) }} min drive</span>
+          {% endif %}
+        {% endif %}
+        {% if job.missing_pay or job.missing_hours %}
+        <span class="inline-warn-badge">
+          {% if job.missing_pay and job.missing_hours %}Missing pay &amp; hours{% elif job.missing_pay %}Missing pay{% else %}Missing hours{% endif %}
+        </span>
+        {% endif %}
+      </p>
+
+      <div class="pay-ledger">
+        <div>
+          <p class="pay-ledger-label">Hourly</p>
+          <p class="pay-ledger-value">
+            {% if job.hourly_min is not none and job.hourly_max is not none %}
+              {% set hmin = ("%.0f"|format(job.hourly_min)) if job.hourly_min == (job.hourly_min|int) else ("%.2f"|format(job.hourly_min)) %}
+              {% set hmax = ("%.0f"|format(job.hourly_max)) if job.hourly_max == (job.hourly_max|int) else ("%.2f"|format(job.hourly_max)) %}
+              {% if hmin == hmax %}${{ hmin }}/hr{% else %}${{ hmin }}-${{ hmax }}/hr{% endif %}
+            {% elif job.hourly_min is not none %}
+              {% set hmin = ("%.0f"|format(job.hourly_min)) if job.hourly_min == (job.hourly_min|int) else ("%.2f"|format(job.hourly_min)) %}
+              ${{ hmin }}/hr
+            {% elif job.hourly_max is not none %}
+              {% set hmax = ("%.0f"|format(job.hourly_max)) if job.hourly_max == (job.hourly_max|int) else ("%.2f"|format(job.hourly_max)) %}
+              ${{ hmax }}/hr
+            {% else %}
+              <span class="muted">Unlisted</span>
+            {% endif %}
+          </p>
+        </div>
+
+        <div>
+          <p class="pay-ledger-label">Weekly gross</p>
+          <p class="pay-ledger-value">
+            {% if job.weekly_gross_min is not none and job.weekly_gross_max is not none %}
+              ${{ "{:,.0f}".format(job.weekly_gross_min) }}-${{ "{:,.0f}".format(job.weekly_gross_max) }}
+            {% else %}
+              <span class="muted">Unlisted</span>
+            {% endif %}
+          </p>
+        </div>
+
+        <div>
+          <p class="pay-ledger-label">Monthly net</p>
+          <p class="pay-ledger-value">
+            {% if job.monthly_net_min is not none and job.monthly_net_max is not none %}
+              <span>${{ "{:,.0f}".format(job.monthly_net_min) }}-${{ "{:,.0f}".format(job.monthly_net_max) }}</span>
+              {% if meets_floor %}
+              <span class="floor-indicator">
+                <span class="status-dot is-pass" aria-hidden="true"></span>
+                <span>Clears ${{ "{:,.0f}".format(prefs.min_monthly_take_home) }}</span>
+              </span>
+              {% else %}
+              <span class="floor-indicator">
+                <span class="status-dot is-warn" aria-hidden="true"></span>
+                <span>Below ${{ "{:,.0f}".format(prefs.min_monthly_take_home) }}</span>
+              </span>
+              {% endif %}
+            {% else %}
+              <span class="floor-indicator">
+                <span class="status-dot is-warn" aria-hidden="true"></span>
+                <span>Unlisted</span>
+              </span>
+            {% endif %}
+          </p>
+        </div>
+      </div>
+
+      <div class="card-actions">
+        <div>
+          {% if job.lat is not none and job.lng is not none %}
+          <button
+            type="button"
+            class="text-action-btn focus-map-btn"
+            data-job-id="{{ job.id }}"
+            data-lat="{{ job.lat }}"
+            data-lng="{{ job.lng }}"
+          >
+            Focus map
+          </button>
+          {% endif %}
+        </div>
+
+        <div class="pill-row">
+          {% if job.status not in sent_statuses %}
+          {% if job.status != "rejected" %}
+          <form method="post" action="/jobs/{{ job.id }}/reject" class="quick-no-form">
+            <input type="hidden" name="next_url" value="{{ here }}">
+            <button type="submit" class="btn btn-sm btn-reject-outline" title="Reject without note (shortcut: A)">No</button>
+          </form>
+          <button
+            type="button"
+            class="btn btn-sm btn-quiet-reject toggle-reject-btn"
+            data-target="reject-drawer-{{ job.id }}"
+          >
+            No + why
+          </button>
+          {% endif %}
+          <form method="post" action="/jobs/{{ job.id }}/shortlist" class="quick-approve-form">
+            <input type="hidden" name="next_url" value="{{ here }}">
+            <button type="submit" class="btn btn-sm btn-approve" title="Send to Review for AI overview (shortcut: L)">Review</button>
+          </form>
+          {% endif %}
+        </div>
+      </div>
+
+      {% if job.status not in sent_statuses and job.status != "rejected" %}
+      <form
+        method="post"
+        action="/jobs/{{ job.id }}/reject"
+        class="reject-drawer"
+        id="reject-drawer-{{ job.id }}"
+        hidden
+      >
+        <input type="hidden" name="next_url" value="{{ here }}">
+        <p class="field-label" style="margin-bottom: 8px;">Why are you passing on this role?</p>
+        <div class="chip-group">
+          {% for tag in ["Too customer-facing", "Bad schedule", "Too close to familiar area", "Low pay", "Not interesting"] %}
+          <label class="tag-chip">
+            <input type="checkbox" name="reason_tags" value="{{ tag }}">
+            <span>{{ tag }}</span>
+          </label>
+          {% endfor %}
+        </div>
+        <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+          <input
+            type="text"
+            name="note"
+            class="input"
+            style="flex:1 1 220px;"
+            placeholder="Optional note for future AI scoring"
+          >
+          <button type="submit" class="btn btn-danger btn-sm">Confirm reject</button>
+        </div>
+      </form>
+      {% endif %}
+    </article>
+    {% endfor %}
+  </section>
+
+  <aside class="triage-map-col" aria-label="Commute and avoid zone map">
+    <div class="glass-card" style="padding: 16px;">
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:10px;">
+        <h2 class="subsection-heading" style="margin:0;">Commute &amp; avoid zones</h2>
+        <span class="small-text muted num">{{ prefs.min_drive_minutes }}-{{ prefs.max_drive_minutes }} min</span>
+      </div>
+      <div id="triage-map" class="map-frame"></div>
+      <div class="map-legend">
+        <span class="map-legend-item">
+          <span class="status-dot" style="background:#0071e3;" aria-hidden="true"></span>
+          <span>Home</span>
+        </span>
+        <span class="map-legend-item">
+          <span class="status-dot" style="background:#1d1d1f;" aria-hidden="true"></span>
+          <span>Job pin</span>
+        </span>
+        <span class="map-legend-item">
+          <span class="status-dot is-reject" aria-hidden="true"></span>
+          <span>Avoid zone</span>
+        </span>
+      </div>
+    </div>
+  </aside>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+document.addEventListener("DOMContentLoaded", function () {
+  document.querySelectorAll(".toggle-reject-btn").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      var targetId = btn.getAttribute("data-target");
+      var drawer = document.getElementById(targetId);
+      if (drawer) {
+        drawer.hidden = !drawer.hidden;
+      }
+    });
+  });
+
+  var scanForm = document.getElementById("scan-jobs-form");
+  if (scanForm) {
+    scanForm.addEventListener("submit", function () {
+      var btn = document.getElementById("scan-jobs-btn");
+      var spinner = document.getElementById("scan-jobs-spinner");
+      var label = document.getElementById("scan-jobs-label");
+      var card = document.getElementById("scan-loading-card");
+      if (btn) btn.disabled = true;
+      if (spinner) spinner.hidden = false;
+      if (label) label.textContent = "Starting...";
+      if (card) card.hidden = false;
+    });
+  }
+
+  var scanCard = document.getElementById("scan-loading-card");
+  if (scanCard) {
+    var isScanning = scanCard.getAttribute("data-scanning") === "1";
+    var initialPending = Number(scanCard.getAttribute("data-pending-overviews") || "0");
+    if (isScanning || initialPending > 0) {
+      var lastAccepted = Number(scanCard.getAttribute("data-accepted") || "0");
+      var lastEnriched = Number(scanCard.getAttribute("data-enriched") || "0");
+      var pollTimer = window.setInterval(function () {
+        fetch("/jobs/scan/status")
+          .then(function (r) { return r.json(); })
+          .then(function (st) {
+            if (isScanning && !st.running) {
+              document.getElementById("scan-status-title").textContent =
+                st.last_error ? "Scan failed: " + st.last_error : "Scan " + (st.stopped ? "stopped." : "finished.");
+              document.getElementById("scan-status-detail").textContent =
+                hasUnsavedInput() ? "Save or clear your typing to see the results." : "";
+              document.querySelectorAll("#stop-scan-form, #scan-loading-card .btn-spinner, #scan-loading-card form, #scan-loading-card .scan-progress-track").forEach(function (el) {
+                el.hidden = true;
+              });
+              if (!hasUnsavedInput()) {
+                window.clearInterval(pollTimer);
+                reloadKeepingBoxes();
+              }
+              return;
+            }
+            if (isScanning) {
+              var detail = document.getElementById("scan-status-detail");
+              var title = document.getElementById("scan-status-title");
+              if (title) {
+                title.textContent = st.stopping ? "Stopping scan..." : "Scanning job boards...";
+              }
+              if (detail) {
+                detail.textContent =
+                  "Round " + st.rounds + ": " + st.accepted + " accepted (" + st.enriched + " summarized), " + st.scraped + " checked.";
+              }
+              if (!hasUnsavedInput() && (st.accepted > lastAccepted || st.enriched > lastEnriched)) {
+                window.clearInterval(pollTimer);
+                reloadKeepingBoxes();
+                return;
+              }
+            }
+            if (!hasUnsavedInput() && initialPending > 0 && st.pending_overviews < initialPending) {
+              window.clearInterval(pollTimer);
+              reloadKeepingBoxes();
+            }
+          })
+          .catch(function () {});
+      }, 2000);
+    }
+  }
+  document.addEventListener("keydown", function (ev) {
+    if (ev.repeat || ev.metaKey || ev.ctrlKey || ev.altKey) return;
+    var tag = ev.target && ev.target.tagName ? ev.target.tagName.toLowerCase() : "";
+    if (tag === "input" || tag === "textarea" || tag === "select" || (ev.target && ev.target.isContentEditable)) {
+      return;
+    }
+    var key = (ev.key || "").toLowerCase();
+    if (key !== "a" && key !== "l") return;
+    var openDrawer = document.querySelector(".triage-list .reject-drawer:not([hidden])");
+    var activeCard =
+      (ev.target.closest && ev.target.closest(".triage-list article[data-job-id]")) ||
+      (openDrawer && openDrawer.closest("article")) ||
+      document.querySelector(".triage-list .glass-card.is-highlighted") ||
+      document.querySelector(".triage-list article.glass-card[data-job-id]");
+    if (!activeCard) return;
+    var drawer = activeCard.querySelector(".reject-drawer:not([hidden])") || openDrawer;
+    if (drawer) {
+      ev.preventDefault();
+      if (key === "a") drawer.requestSubmit();
+      return;
+    }
+    var form = activeCard.querySelector(key === "a" ? "form.quick-no-form" : "form.quick-approve-form");
+    if (form) {
+      ev.preventDefault();
+      form.requestSubmit();
+    }
+  });
+
+  if (typeof L === "undefined") {
+    return;
+  }
+
+  var mapData = {{ map_data | tojson }};
+  var centerLat = mapData.home_lat !== null ? mapData.home_lat : 39.8283;
+  var centerLng = mapData.home_lng !== null ? mapData.home_lng : -98.5795;
+  var initialZoom = 10;
+  try {
+    var savedView = JSON.parse(sessionStorage.getItem("selkie_map_view") || "null");
+    if (savedView && typeof savedView.lat === "number" && typeof savedView.lng === "number" && typeof savedView.zoom === "number") {
+      centerLat = savedView.lat;
+      centerLng = savedView.lng;
+      initialZoom = savedView.zoom;
+    }
+  } catch (_e) {}
+
+  var map = L.map("triage-map").setView([centerLat, centerLng], initialZoom);
+  map.on("moveend zoomend", function () {
+    try {
+      var c = map.getCenter();
+      sessionStorage.setItem("selkie_map_view", JSON.stringify({ lat: c.lat, lng: c.lng, zoom: map.getZoom() }));
+    } catch (_e) {}
+  });
+  L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+    maxZoom: 19,
+    attribution: "&copy; OpenStreetMap contributors"
+  }).addTo(map);
+
+  var homeLat = mapData.home_lat !== null ? mapData.home_lat : 39.8283;
+  var homeLng = mapData.home_lng !== null ? mapData.home_lng : -98.5795;
+  L.circleMarker([homeLat, homeLng], {
+    radius: 7,
+    color: "#ffffff",
+    weight: 2.5,
+    fillColor: "#0071e3",
+    fillOpacity: 1
+  }).addTo(map).bindPopup(escapeHtml(mapData.home_address || "Home anchor"));
+
+  var fallbackLayer = L.layerGroup().addTo(map);
+  var minMeters = (mapData.min_drive_minutes * 35 / 60 / 1.25) * 1609.34;
+  var maxMeters = (mapData.max_drive_minutes * 35 / 60 / 1.25) * 1609.34;
+
+  L.circle([homeLat, homeLng], {
+    radius: minMeters,
+    color: "#0071e3",
+    weight: 1.25,
+    dashArray: "5 5",
+    fill: false
+  }).addTo(fallbackLayer);
+
+  L.circle([homeLat, homeLng], {
+    radius: maxMeters,
+    color: "#0071e3",
+    weight: 1.25,
+    dashArray: "5 5",
+    fillColor: "#0071e3",
+    fillOpacity: 0.03
+  }).addTo(fallbackLayer);
+
+  if (mapData.ors_configured && mapData.home_lat !== null && mapData.home_lng !== null) {
+    fetch("/api/isochrones")
+      .then(function (resp) { return resp.ok ? resp.json() : null; })
+      .then(function (geojson) {
+        if (geojson && geojson.features) {
+          fallbackLayer.clearLayers();
+          L.geoJSON(geojson, {
+            style: {
+              color: "#0071e3",
+              weight: 1.5,
+              fillColor: "#0071e3",
+              fillOpacity: 0.06
+            }
+          }).addTo(map);
+        }
+      })
+      .catch(function () {});
+  }
+
+  (mapData.avoid_zones || []).forEach(function (zone) {
+    L.circle([zone.lat, zone.lng], {
+      radius: zone.radius_miles * 1609.34,
+      color: "#c92a2a",
+      weight: 1.25,
+      fillColor: "#c92a2a",
+      fillOpacity: 0.10
+    }).addTo(map).bindPopup("Avoid zone: " + escapeHtml(zone.name) + " (" + zone.radius_miles + " mi)");
+  });
+
+  var jobMarkers = {};
+  var topJob = (mapData.jobs && mapData.jobs.length > 0) ? mapData.jobs[0] : null;
+  var topJobId = topJob ? topJob.id : null;
+  (mapData.jobs || []).forEach(function (job) {
+    if (job.lat === null || job.lng === null) {
+      return;
+    }
+    var isTop = job.id === topJobId;
+    if (isTop) {
+      L.circleMarker([job.lat, job.lng], {
+        radius: 15,
+        color: "#1f7a3e",
+        weight: 1.5,
+        fillColor: "#2e9e52",
+        fillOpacity: 0.22,
+        interactive: false
+      }).addTo(map);
+    }
+    var marker = L.circleMarker([job.lat, job.lng], {
+      radius: isTop ? 8.5 : 6.5,
+      color: "#ffffff",
+      weight: isTop ? 2.5 : 2,
+      fillColor: isTop ? "#1f7a3e" : "#1d1d1f",
+      fillOpacity: 0.98
+    }).addTo(map);
+    if (isTop) {
+      marker.bringToFront();
+    }
+
+    var driveText = job.drive_minutes !== null ? Math.round(job.drive_minutes) + " min drive" : "Drive unknown";
+    marker.bindPopup("<strong>" + escapeHtml(job.title) + "</strong><br>" + escapeHtml(job.company || "") + "<br>" + driveText);
+    marker.on("click", function () {
+      document.querySelectorAll(".glass-card.is-highlighted").forEach(function (el) {
+        el.classList.remove("is-highlighted");
+      });
+      var card = document.getElementById("job-card-" + job.id);
+      if (card) {
+        card.classList.add("is-highlighted");
+        card.scrollIntoView({ behavior: "smooth", block: "center" });
+      }
+    });
+    jobMarkers[job.id] = marker;
+  });
+
+  if (topJob && topJob.lat !== null && topJob.lng !== null) {
+    if (!map.getBounds().contains([topJob.lat, topJob.lng])) {
+      map.panTo([topJob.lat, topJob.lng]);
+    }
+  }
+
+  document.querySelectorAll(".focus-map-btn").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      var id = Number(btn.getAttribute("data-job-id"));
+      var lat = Number(btn.getAttribute("data-lat"));
+      var lng = Number(btn.getAttribute("data-lng"));
+      if (!map.getBounds().contains([lat, lng])) {
+        map.panTo([lat, lng]);
+      }
+      if (jobMarkers[id]) {
+        jobMarkers[id].openPopup();
+      }
+    });
+  });
+});
+</script>
+{% endblock %}

@@ -1,0 +1,226 @@
+{% extends "base.html" %}
+
+{% block title %}Submit gate | Selkie{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <h1 class="page-title">Submit gate</h1>
+</div>
+
+{% if not ready_items %}
+<section class="glass-card">
+  <h2 class="section-heading">No resumes waiting at the submit gate</h2>
+  <p class="muted small-text" style="margin:0;">
+    Approve a job from the <a href="/">Triage queue</a> to generate a tailored RenderCV PDF and fact-check trace.
+  </p>
+</section>
+{% endif %}
+
+{% for item in ready_items %}
+{% set job = item.job %}
+{% set draft = item.draft %}
+{% set fixed_resume = item.fixed_resume %}
+<section class="glass-card" id="submit-job-{{ job.id }}">
+  <div class="job-card-head">
+    <div>
+      <h2 class="job-title">
+        <a href="/jobs/{{ job.id }}">{{ job.title }}</a>
+      </h2>
+      <p class="job-company">
+        {{ job.company or "Unknown company" }}{% if job.location_raw %} &middot; {{ job.location_raw }}{% endif %}
+      </p>
+    </div>
+
+    <div class="pill-row">
+      {% if item.rank %}
+      <span class="pill is-pass num" style="font-weight:650;">Score {{ "%.1f"|format(item.rank.final_score) }}</span>
+      {% endif %}
+      {% if job.drive_minutes is not none %}
+      <span class="pill num">{{ "%.0f"|format(job.drive_minutes) }} min drive</span>
+      {% endif %}
+      {% if job.monthly_net_min is not none and job.monthly_net_max is not none %}
+      <span class="pill is-pass num">${{ "{:,.0f}".format(job.monthly_net_min) }}-${{ "{:,.0f}".format(job.monthly_net_max) }}/mo net</span>
+      {% endif %}
+      {% if draft and draft.approved_at %}
+      <span class="pill is-accent">Approved for fill</span>
+      {% endif %}
+      {% if item.is_hand_edited and not fixed_resume %}
+      <span class="pill is-warn">Hand-edited</span>
+      {% endif %}
+    </div>
+  </div>
+
+  <div class="card-actions">
+    <div class="pill-row">
+      {% if item.pdf_filename %}
+      <a href="/files/resumes/{{ item.pdf_filename }}{% if draft %}?v={{ draft.id }}{% endif %}" download="{{ item.download_name }}" class="btn btn-sm">Download PDF</a>
+      {% endif %}
+      {% if job.url %}
+      <a href="{{ job.url }}" target="_blank" rel="noopener noreferrer" class="btn btn-sm">Open posting</a>
+      {% endif %}
+    </div>
+
+    <div class="pill-row">
+      {% if item.can_remake %}
+      <form method="post" action="/jobs/{{ job.id }}/approve" onsubmit="return confirm('Make again replaces this resume. Any edits you saved are lost.')">
+        <input type="hidden" name="next_url" value="/submit">
+        <button type="submit" class="btn btn-sm">Make again</button>
+      </form>
+      {% endif %}
+      <form method="post" action="/jobs/{{ job.id }}/assisted-fill">
+        <button type="submit" class="btn btn-primary btn-sm">Approve &amp; assisted fill</button>
+      </form>
+      <form method="post" action="/jobs/{{ job.id }}/mark-applied">
+        <button type="submit" class="btn btn-approve btn-sm">Mark applied</button>
+      </form>
+    </div>
+  </div>
+
+  {% if item.fill_status %}
+  <p class="small-text" style="margin:8px 0 0; color:{% if item.fill_status.status == 'paused_for_review' %}var(--pass){% else %}var(--reject){% endif %};">
+    Last fill: {{ item.fill_status.message }}
+  </p>
+  {% endif %}
+
+  {% if draft and not fixed_resume %}
+  <details class="hairline-section"{% if item.failed_edit is not none %} open{% endif %}>
+    <summary>Edit resume</summary>
+    <form method="post" action="/jobs/{{ job.id }}/resume/edit" class="form-stack">
+      <label class="field-label" for="yaml-{{ job.id }}">Resume text (RenderCV YAML)</label>
+      <textarea id="yaml-{{ job.id }}" name="rendercv_yaml" class="input" rows="18" spellcheck="true">{{ draft.rendercv_yaml if item.failed_edit is none else item.failed_edit }}</textarea>
+      <button type="submit" class="btn btn-primary btn-sm">Save and rebuild PDF</button>
+    </form>
+  </details>
+  {% endif %}
+
+  <div class="submit-grid hairline-section">
+    <div>
+      <h3 class="subsection-heading">Resume PDF preview</h3>
+      {% if item.pdf_filename %}
+      <iframe
+        src="/files/resumes/{{ item.pdf_filename }}{% if draft %}?v={{ draft.id }}{% endif %}"
+        title="Resume PDF preview for {{ job.title }}"
+        class="pdf-preview-frame"
+      ></iframe>
+      {% else %}
+      <p class="muted small-text" style="margin:0;">No compiled PDF found for this draft yet.</p>
+      {% endif %}
+    </div>
+
+    <div class="form-stack">
+      {% if not fixed_resume %}
+      <div>
+        <h3 class="subsection-heading">Fact-check diff</h3>
+        {% if draft and draft.source_trace %}
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th scope="col">Source</th>
+                <th scope="col">Master profile</th>
+                <th scope="col">Tailored resume</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for trace in draft.source_trace %}
+              <tr>
+                <td style="white-space:nowrap;">
+                  <span class="pill is-accent">{{ trace.source_id }}</span>
+                  <div class="small-text muted" style="margin-top:4px;">{{ trace.section|capitalize }}</div>
+                </td>
+                <td class="small-text">{{ trace.original_text }}</td>
+                <td class="small-text">{{ trace.tailored_text }}</td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        {% else %}
+        <p class="muted small-text" style="margin:0;">No source trace items recorded for this draft.</p>
+        {% endif %}
+      </div>
+      {% endif %}
+
+      <div {% if not fixed_resume %}class="hairline-section" style="margin-top:6px; padding-top:16px;"{% endif %}>
+        <h3 class="subsection-heading">Tailored Q&amp;A answers</h3>
+        {% if draft and draft.answers %}
+        <div class="hairline-list">
+          {% for qa in draft.answers %}
+          <div class="hairline-item">
+            <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px;">
+              <p class="qa-question">{{ qa.question }}</p>
+              <button
+                type="button"
+                class="btn btn-sm"
+                data-copy-text="{{ qa.answer }}"
+                onclick="navigator.clipboard && navigator.clipboard.writeText(this.dataset.copyText).then(() => { const orig = this.textContent; this.textContent = 'Copied'; setTimeout(() => { this.textContent = orig; }, 1200); })"
+              >Copy</button>
+            </div>
+            <p class="qa-answer">{{ qa.answer or "No answer yet. Fill in your Master profile, or type one in Edit answers." }}</p>
+          </div>
+          {% endfor %}
+        </div>
+        <details style="margin-top:10px;">
+          <summary class="small-text">Edit answers</summary>
+          <form method="post" action="/jobs/{{ job.id }}/answers/edit" class="form-stack" style="margin-top:8px;">
+            {% for qa in draft.answers %}
+            <div>
+              <input type="hidden" name="questions" value="{{ qa.question }}">
+              <label class="field-label" for="qa-{{ job.id }}-{{ loop.index }}">{{ qa.question }}</label>
+              <textarea id="qa-{{ job.id }}-{{ loop.index }}" name="answers" class="textarea" rows="3">{{ qa.answer }}</textarea>
+            </div>
+            {% endfor %}
+            <div><button type="submit" class="btn btn-sm">Save answers</button></div>
+          </form>
+        </details>
+        {% else %}
+        <p class="muted small-text" style="margin:0;">No tailored application questions generated.</p>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+</section>
+{% endfor %}
+
+<section class="glass-card" aria-label="Recently applied jobs">
+  <h2 class="section-heading">Recently applied</h2>
+  {% if not applied_jobs %}
+  <p class="muted small-text" style="margin:0;">No jobs marked applied yet.</p>
+  {% else %}
+  <div class="table-wrap">
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th scope="col">Role</th>
+          <th scope="col">Company</th>
+          <th scope="col" class="col-num">Monthly net</th>
+          <th scope="col" class="col-num">Drive</th>
+          <th scope="col">Stage</th>
+          <th scope="col" class="col-num">Applied</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for job in applied_jobs %}
+        <tr>
+          <td><a href="/jobs/{{ job.id }}" style="font-weight:500;">{{ job.title }}</a></td>
+          <td>{{ job.company or "Unknown" }}</td>
+          <td class="col-num" style="white-space:nowrap;">
+            {% if job.monthly_net_min is not none and job.monthly_net_max is not none %}
+              ${{ "{:,.0f}".format(job.monthly_net_min) }}-${{ "{:,.0f}".format(job.monthly_net_max) }}
+            {% else %}
+              <span class="muted">Unlisted</span>
+            {% endif %}
+          </td>
+          <td class="col-num" style="white-space:nowrap;">
+            {% if job.drive_minutes is not none %}{{ "%.0f"|format(job.drive_minutes) }} min{% else %}<span class="muted">-</span>{% endif %}
+          </td>
+          <td style="white-space:nowrap;"><span class="pill is-pass">{{ job.status|stage_label }}</span></td>
+          <td class="col-num small-text muted" style="white-space:nowrap;">{{ (job.applied_at or job.updated_at or "")[:10] }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endif %}
+</section>
+{% endblock %}

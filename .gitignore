@@ -1,0 +1,15 @@
+.venv/
+*.db
+*.db-wal
+*.db-shm
+.env
+data/
+__pycache__/
+.pytest_cache/
+credentials.json
+token.json
+*.pyc
+*.egg-info/
+build/
+dist/
+docs/superpowers/

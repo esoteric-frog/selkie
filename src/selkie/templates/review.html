@@ -1,0 +1,333 @@
+{% extends "base.html" %}
+
+{% block title %}Review | Selkie{% endblock %}
+
+{% block content %}
+{% if not ai_on %}<p class="muted small-text">AI is off. These summaries use built-in rules. <a href="/settings">Change</a></p>{% endif %}
+<div class="page-head">
+  <h1 class="page-title">Review</h1>
+  <div class="page-actions">
+    <span class="small-text muted">Shortcuts: <strong>1-9, 0</strong> = Enjoyability (10), <strong>A / Del</strong> = No, <strong>L / Enter</strong> = Approve</span>
+  </div>
+</div>
+
+{% if not jobs %}
+<section class="glass-card">
+  <h2 class="section-heading">No jobs waiting for review</h2>
+  <p class="muted small-text" style="margin:0;">
+    Shortlist jobs from the <a href="/">Triage queue</a> (click <strong>Review</strong> or press <strong>L</strong>) to inspect their full AI overview, requirements, and people contact score here.
+  </p>
+</section>
+{% endif %}
+
+<section
+  class="form-stack"
+  id="review-list"
+  data-pending-review="{{ pending_review_count }}"
+  aria-label="Shortlisted jobs for detailed review"
+>
+  {% for job in jobs %}
+  {% set has_ai = job.ai_day_to_day and job.ai_requirements and (job.ai_people_score is not none) %}
+  {% set people = job.ai_people_score if job.ai_people_score is not none else 5 %}
+  {% set people_class = 'is-pass' if people <= 3 else ('is-warn' if people <= 6 else 'is-reject') %}
+  <article class="glass-card" id="review-card-{{ job.id }}" data-job-id="{{ job.id }}">
+    <div class="job-card-head">
+      <div>
+        <h2 class="job-title">
+          <a href="/jobs/{{ job.id }}">{{ job.title }}</a>
+        </h2>
+        <p class="job-company">
+          {{ job.company or "Unknown company" }}{% if job.location_raw %} &middot; {{ job.location_raw }}{% endif %}
+          {% if job.drive_minutes is not none %} &middot; <span class="num">{{ "%.0f"|format(job.drive_minutes) }} min drive</span>{% endif %}
+          {% if job.hourly_min is not none or job.hourly_max is not none %}
+            &middot; <span class="num">
+              ${{ "%.0f"|format(job.hourly_min if job.hourly_min is not none else job.hourly_max) }}{% if job.hourly_max is not none and job.hourly_min is not none and job.hourly_max != job.hourly_min %}-${{ "%.0f"|format(job.hourly_max) }}{% endif %}/hr
+            </span>
+          {% endif %}
+        </p>
+      </div>
+
+      <div class="pill-row">
+        {% if job.url %}
+        <a href="{{ job.url }}" target="_blank" rel="noopener noreferrer" class="btn btn-sm">Open posting</a>
+        {% endif %}
+      </div>
+    </div>
+
+    {% if has_ai %}
+    <p class="job-overview" style="margin-top:12px;">{{ job.ai_day_to_day }}</p>
+
+    <div class="review-tiles">
+      <div class="review-tile">
+        <p class="pay-ledger-label">Required (experience &amp; certs)</p>
+        <p class="review-tile-body">{{ job.ai_requirements }}</p>
+      </div>
+      <div class="review-tile">
+        <p class="pay-ledger-label">People contact (1 to 10)</p>
+        <div class="pill-row" style="margin-top:4px;">
+          <span class="pill {{ people_class }} num" style="font-weight:650;">{{ people }} / 10</span>
+          <span class="small-text muted">{% if people <= 3 %}Low contact / mostly solo{% elif people <= 6 %}Moderate / small team{% else %}High public / customer contact{% endif %}</span>
+        </div>
+      </div>
+    </div>
+    {% else %}
+    <div class="scan-loading-head" style="margin-top:12px;">
+      <span class="btn-spinner is-accent" aria-hidden="true"></span>
+      <span class="small-text muted">Generating detailed overview, requirements, and people contact score...</span>
+    </div>
+    {% endif %}
+
+    <div class="enjoy-picker-box" data-enjoy-box="{{ job.id }}">
+      <div class="enjoy-picker-head">
+        <span class="pay-ledger-label" style="margin:0;">Enjoyability (1 to 10, required to approve)</span>
+        <span class="small-text muted enjoy-selected-label" data-enjoy-label="{{ job.id }}">
+          {% if job.user_enjoyability is not none %}Selected: <strong>{{ "%.0f"|format(job.user_enjoyability) }} / 10</strong>{% else %}Pick 1 (dread) to 10 (love){% endif %}
+        </span>
+      </div>
+      <div class="enjoy-scale" role="radiogroup" aria-label="Enjoyability rating 1 to 10">
+        {% for score in range(1, 11) %}
+        <button
+          type="button"
+          class="enjoy-btn num {% if job.user_enjoyability is not none and job.user_enjoyability|int == score %}is-selected{% endif %}"
+          data-enjoy-value="{{ score }}"
+          data-job-id="{{ job.id }}"
+          aria-pressed="{{ 'true' if (job.user_enjoyability is not none and job.user_enjoyability|int == score) else 'false' }}"
+        >{{ score }}</button>
+        {% endfor %}
+      </div>
+      {% if (job.hourly_min is none and job.hourly_max is none) or job.drive_minutes is none %}
+      <div class="enjoy-estimates-row">
+        {% if job.hourly_min is none and job.hourly_max is none %}
+        <label class="small-text muted" style="display:flex; align-items:center; gap:6px;">
+          <span>Est. $/hr (optional)</span>
+          <input
+            type="number"
+            step="0.5"
+            min="1"
+            class="input input-compact num review-hourly-est"
+            data-job-id="{{ job.id }}"
+            data-sent-with="approve-{{ job.id }}"
+            placeholder="e.g. 20"
+            style="width:92px;"
+          >
+        </label>
+        {% endif %}
+        {% if job.drive_minutes is none %}
+        <label class="small-text muted" style="display:flex; align-items:center; gap:6px;">
+          <span>Est. drive min (optional)</span>
+          <input
+            type="number"
+            step="1"
+            min="0"
+            class="input input-compact num review-drive-est"
+            data-job-id="{{ job.id }}"
+            data-sent-with="approve-{{ job.id }}"
+            placeholder="e.g. 15"
+            style="width:92px;"
+          >
+        </label>
+        {% endif %}
+      </div>
+      {% endif %}
+      <p class="small-text enjoy-error-msg" data-enjoy-error="{{ job.id }}" hidden>
+        Pick an enjoyability score (1 to 10) first.
+      </p>
+    </div>
+
+    <div class="card-actions">
+      <div>
+        <a href="/jobs/{{ job.id }}" class="row-link">Full posting &amp; notes</a>
+      </div>
+
+      <div class="pill-row">
+        <form method="post" action="/jobs/{{ job.id }}/reject" class="quick-no-form">
+          <input type="hidden" name="next_url" value="/review">
+          <button type="submit" class="btn btn-sm btn-reject-outline" title="Reject without note (shortcut: A)">No</button>
+        </form>
+        <button
+          type="button"
+          class="btn btn-sm btn-quiet-reject toggle-reject-btn"
+          data-target="review-reject-{{ job.id }}"
+        >
+          No + why
+        </button>
+        <form method="post" action="/jobs/{{ job.id }}/approve" class="quick-approve-form" id="approve-{{ job.id }}" data-job-id="{{ job.id }}">
+          <input type="hidden" name="next_url" value="/review">
+          <input type="hidden" name="enjoyability" value="{{ '%.0f'|format(job.user_enjoyability) if job.user_enjoyability is not none else '' }}">
+          <input type="hidden" name="hourly_estimate" value="">
+          <input type="hidden" name="drive_minutes_estimate" value="">
+          <button type="submit" class="btn btn-sm btn-approve" title="Approve for Rank & Submit (shortcut: L)">Approve</button>
+        </form>
+      </div>
+    </div>
+
+    <form
+      method="post"
+      action="/jobs/{{ job.id }}/reject"
+      class="reject-drawer"
+      id="review-reject-{{ job.id }}"
+      hidden
+    >
+      <input type="hidden" name="next_url" value="/review">
+      <p class="field-label" style="margin-bottom: 8px;">Why are you passing on this role?</p>
+      <div class="chip-group">
+        {% for tag in ["Missing certs/experience", "Too many people", "Bad schedule", "Low pay", "Not interesting"] %}
+        <label class="tag-chip">
+          <input type="checkbox" name="reason_tags" value="{{ tag }}">
+          <span>{{ tag }}</span>
+        </label>
+        {% endfor %}
+      </div>
+      <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+        <input type="text" name="note" class="input" style="flex:1; min-width:200px;" placeholder="Optional note...">
+        <button type="submit" class="btn btn-danger btn-sm">Confirm reject</button>
+      </div>
+    </form>
+  </article>
+  {% endfor %}
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script>
+document.addEventListener("DOMContentLoaded", function () {
+  document.querySelectorAll(".toggle-reject-btn").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      var drawer = document.getElementById(btn.getAttribute("data-target"));
+      if (drawer) drawer.hidden = !drawer.hidden;
+    });
+  });
+
+  function setEnjoyability(jobId, score) {
+    var card = document.getElementById("review-card-" + jobId);
+    if (!card) return;
+    card.querySelectorAll(".enjoy-btn").forEach(function (b) {
+      var match = Number(b.getAttribute("data-enjoy-value")) === score;
+      b.classList.toggle("is-selected", match);
+      b.setAttribute("aria-pressed", match ? "true" : "false");
+    });
+    var hiddenInput = card.querySelector('form.quick-approve-form input[name="enjoyability"]');
+    if (hiddenInput) hiddenInput.value = String(score);
+    var label = card.querySelector('[data-enjoy-label="' + jobId + '"]');
+    if (label) label.innerHTML = "Selected: <strong>" + score + " / 10</strong>";
+    var err = card.querySelector('[data-enjoy-error="' + jobId + '"]');
+    if (err) err.hidden = true;
+    var box = card.querySelector('[data-enjoy-box="' + jobId + '"]');
+    if (box) box.classList.remove("is-missing");
+  }
+
+  function syncEstimatesAndValidate(form) {
+    var jobId = form.getAttribute("data-job-id");
+    var card = document.getElementById("review-card-" + jobId);
+    var enjoyInput = form.querySelector('input[name="enjoyability"]');
+    if (!enjoyInput || !enjoyInput.value.trim()) {
+      if (card) {
+        var err = card.querySelector('[data-enjoy-error="' + jobId + '"]');
+        if (err) err.hidden = false;
+        var box = card.querySelector('[data-enjoy-box="' + jobId + '"]');
+        if (box) {
+          box.classList.remove("is-missing");
+          void box.offsetWidth;
+          box.classList.add("is-missing");
+        }
+      }
+      return false;
+    }
+    if (card) {
+      var hEst = card.querySelector(".review-hourly-est");
+      var dEst = card.querySelector(".review-drive-est");
+      var hHidden = form.querySelector('input[name="hourly_estimate"]');
+      var dHidden = form.querySelector('input[name="drive_minutes_estimate"]');
+      if (hEst && hHidden) hHidden.value = hEst.value.trim();
+      if (dEst && dHidden) dHidden.value = dEst.value.trim();
+    }
+    return true;
+  }
+
+  document.querySelectorAll(".enjoy-btn").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      var jobId = btn.getAttribute("data-job-id");
+      var score = Number(btn.getAttribute("data-enjoy-value"));
+      setEnjoyability(jobId, score);
+    });
+  });
+
+  document.querySelectorAll("form.quick-approve-form").forEach(function (form) {
+    form.addEventListener("submit", function (ev) {
+      if (!syncEstimatesAndValidate(form)) {
+        ev.preventDefault();
+      }
+    });
+  });
+
+  document.addEventListener("keydown", function (ev) {
+    if (ev.repeat) return;
+    if (ev.metaKey || ev.ctrlKey || ev.altKey) return;
+    var tag = ev.target && ev.target.tagName ? ev.target.tagName.toLowerCase() : "";
+    if (tag === "input" || tag === "textarea" || tag === "select" || (ev.target && ev.target.isContentEditable)) {
+      return;
+    }
+    var focused = ev.target && ev.target.closest ? ev.target : null;
+    if (ev.key === "Enter" && focused) {
+      var control = focused.closest("button, a, summary");
+      if (control && !control.matches(".enjoy-btn.is-selected")) return;
+    }
+    var openDrawer = document.querySelector("#review-list .reject-drawer:not([hidden])");
+    var topCard = (focused && focused.closest("#review-list article.glass-card[data-job-id]"))
+      || (openDrawer && openDrawer.closest("article"))
+      || document.querySelector("#review-list article.glass-card[data-job-id]");
+    if (!topCard) return;
+    var topJobId = topCard.getAttribute("data-job-id");
+
+    if (ev.key >= "0" && ev.key <= "9") {
+      ev.preventDefault();
+      var num = ev.key === "0" ? 10 : Number(ev.key);
+      setEnjoyability(topJobId, num);
+      return;
+    }
+
+    var key = (ev.key || "").toLowerCase();
+    var isNo = key === "a" || ev.key === "Backspace" || ev.key === "Delete";
+    var isApprove = key === "l" || ev.key === "Enter";
+    if (!isNo && !isApprove) return;
+    var drawer = topCard.querySelector(".reject-drawer:not([hidden])") || openDrawer;
+    if (drawer) {
+      ev.preventDefault();
+      if (isNo) drawer.requestSubmit();
+      return;
+    }
+    if (isNo) {
+      var noForm = topCard.querySelector("form.quick-no-form");
+      if (noForm) {
+        ev.preventDefault();
+        noForm.requestSubmit();
+      }
+      return;
+    }
+    var approveForm = topCard.querySelector("form.quick-approve-form");
+    if (approveForm) {
+      ev.preventDefault();
+      if (syncEstimatesAndValidate(approveForm)) {
+        approveForm.requestSubmit();
+      }
+    }
+  });
+
+  var listEl = document.getElementById("review-list");
+  var pending = listEl ? Number(listEl.getAttribute("data-pending-review") || "0") : 0;
+  if (pending > 0) {
+    var timer = window.setInterval(function () {
+      fetch("/jobs/scan/status")
+        .then(function (r) { return r.json(); })
+        .then(function (st) {
+          if (!hasUnsavedInput() && st.pending_overviews < pending) {
+            window.clearInterval(timer);
+            reloadKeepingBoxes();
+          }
+        })
+        .catch(function () {});
+    }, 2000);
+  }
+});
+</script>
+{% endblock %}

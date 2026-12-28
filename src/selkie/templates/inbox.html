@@ -1,0 +1,154 @@
+{% extends "base.html" %}
+
+{% block title %}Inbox funnel | Selkie{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <h1 class="page-title">Inbox funnel</h1>
+  <div class="page-actions">
+    <form method="post" action="/inbox/sync">
+      <button type="submit" class="btn btn-primary btn-sm">Sync Gmail</button>
+    </form>
+  </div>
+</div>
+
+<section class="glass-card" aria-label="Gmail connection status">
+  <div style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:12px;">
+    <div>
+      <h2 class="section-heading" style="margin:0;">Gmail OAuth status</h2>
+      <p class="muted small-text" style="margin:3px 0 0;">
+        Read-only search plus draft creation only. Selkie never sends email automatically.
+      </p>
+    </div>
+    <div class="pill-row">
+      {% if has_token %}
+      <span class="pill is-pass">Connected</span>
+      {% elif has_credentials %}
+      <span class="pill is-warn">Credentials found, awaiting token</span>
+      <form method="post" action="/inbox/connect">
+        <button type="submit" class="btn btn-primary btn-sm">Connect Gmail</button>
+      </form>
+      {% else %}
+      <span class="pill is-warn">Gmail credentials missing</span>
+      {% endif %}
+    </div>
+  </div>
+
+  {% if not has_credentials %}
+  <div class="hairline-section" style="margin-top:14px; padding-top:14px;">
+    <h3 class="subsection-heading">5-step Gmail OAuth setup</h3>
+    <ol class="question-list small-text">
+      <li>Create or select a project in Google Cloud Console and enable the Gmail API.</li>
+      <li>Configure the OAuth consent screen (External, Testing mode) and add your Gmail address as a test user.</li>
+      <li>Create an OAuth 2.0 Client ID with application type <strong>Desktop app</strong>.</li>
+      <li>Download the client secret JSON and save it to <code>{{ credentials_path }}</code>.</li>
+      <li>Click <strong>Connect Gmail</strong>. Sign in with Google in the window that opens. Then click <strong>Sync Gmail</strong>.</li>
+    </ol>
+  </div>
+  {% endif %}
+</section>
+
+{% if draft_preview %}
+<section class="glass-card" aria-label="Generated reply preview">
+  <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; padding-bottom:10px; border-bottom:1px solid var(--hairline);">
+    <h2 class="section-heading" style="margin:0;">Reply draft preview</h2>
+    <span class="pill {% if draft_preview.connected %}is-pass{% else %}is-warn{% endif %}">
+      {% if draft_preview.connected %}Saved to Gmail drafts{% else %}Offline preview{% endif %}
+    </span>
+  </div>
+  <p class="small-text" style="margin:12px 0 8px;"><strong>Subject:</strong> {{ draft_preview.subject }}</p>
+  <pre style="white-space:pre-wrap; font-family:inherit; margin:0; font-size:0.875rem; line-height:1.55; color:var(--ink-primary);">{{ draft_preview.body }}</pre>
+</section>
+{% endif %}
+
+<section class="form-stack" aria-label="Funneled email threads">
+  {% if not threads %}
+  <div class="glass-card">
+    <h2 class="section-heading">No application threads synced yet</h2>
+    <p class="muted small-text" style="margin:0;">
+      Click <strong>Sync Gmail</strong> once OAuth is connected to pull ATS and company replies for your tracked jobs.
+    </p>
+  </div>
+  {% endif %}
+
+  {% for item in threads %}
+  {% set t = item.thread %}
+  {% set badge_label = {
+    "interview_invite": "Interview invite",
+    "follow_up": "Follow-up",
+    "rejection": "Rejection",
+    "received": "Received",
+    "other": "Other"
+  }.get(t.classification, "Other") %}
+  {% set badge_class = {
+    "interview_invite": "is-pass",
+    "follow_up": "is-accent",
+    "rejection": "is-reject",
+    "received": "",
+    "other": ""
+  }.get(t.classification, "") %}
+  <article class="glass-card">
+    <div class="job-card-head">
+      <div>
+        <h2 class="job-title">{{ t.subject or "(No subject)" }}</h2>
+        <p class="job-company">
+          {{ t.sender or "Unknown sender" }}{% if t.received_at %} &middot; <span class="num">{{ t.received_at[:10] }}</span>{% endif %}
+        </p>
+      </div>
+      <div class="pill-row">
+        <span class="pill {{ badge_class }}">{{ badge_label }}</span>
+        {% if t.unread %}
+        <span class="pill is-accent">Unread</span>
+        {% endif %}
+      </div>
+    </div>
+
+    {% if t.snippet %}
+    <p style="margin:10px 0 0; font-size:0.875rem; line-height:1.5; color:var(--ink-primary);">{{ t.snippet }}</p>
+    {% endif %}
+
+    {% if item.suggestion %}
+    <div class="card-actions">
+      <span class="small-text">Suggested stage: <strong>{{ item.suggestion|stage_label }}</strong></span>
+      <div class="pill-row">
+        <form method="post" action="/jobs/{{ item.job.id }}/status">
+          <input type="hidden" name="thread_id" value="{{ t.id }}">
+          <input type="hidden" name="status" value="{{ item.suggestion }}">
+          <button type="submit" class="btn btn-primary btn-sm">Move to {{ item.suggestion|stage_label }}</button>
+        </form>
+        <form method="post" action="/inbox/{{ t.id }}/dismiss">
+          <button type="submit" class="btn btn-sm">Dismiss</button>
+        </form>
+      </div>
+    </div>
+    {% endif %}
+
+    <div class="card-actions">
+      <div class="pill-row">
+        {% if item.job %}
+        <a href="/jobs/{{ item.job.id }}" class="row-link">
+          {{ item.job.title }}{% if item.job.company %} at {{ item.job.company }}{% endif %}
+        </a>
+        {% else %}
+        <span class="small-text muted">Unmatched thread</span>
+        {% endif %}
+        {% if t.draft_id %}
+        <span class="pill is-pass">Gmail draft saved</span>
+        {% endif %}
+      </div>
+
+      <div class="pill-row">
+        {% if t.unread %}
+        <form method="post" action="/inbox/{{ t.id }}/read">
+          <button type="submit" class="btn btn-sm">Mark read</button>
+        </form>
+        {% endif %}
+        <form method="post" action="/inbox/{{ t.id }}/draft-reply">
+          <button type="submit" class="btn btn-primary btn-sm">Draft reply</button>
+        </form>
+      </div>
+    </div>
+  </article>
+  {% endfor %}
+</section>
+{% endblock %}

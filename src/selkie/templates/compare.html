@@ -1,0 +1,90 @@
+{% extends "base.html" %}
+
+{% block title %}Compare &amp; grade | Selkie{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <h1 class="page-title">Compare &amp; grade</h1>
+</div>
+
+<section class="glass-card">
+  {% if not board %}
+  <h2 class="section-heading">No active roles to compare yet</h2>
+  <p class="muted small-text" style="margin:0;">
+    Add or scan jobs from the <a href="/">Triage queue</a> to populate the comparison board.
+  </p>
+  {% else %}
+  <div class="table-wrap">
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th scope="col" class="col-num" style="width:44px;">#</th>
+          <th scope="col">Role &amp; company</th>
+          <th scope="col" class="col-num">Effective</th>
+          <th scope="col" class="col-num">Pre</th>
+          <th scope="col" class="col-num">Post</th>
+          <th scope="col" class="col-num">Delta</th>
+          <th scope="col" class="col-num">Monthly net</th>
+          <th scope="col" class="col-num">Drive</th>
+          <th scope="col">Stage</th>
+          <th scope="col" style="text-align:right;">Detail</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in board %}
+        <tr>
+          <td class="col-num muted">{{ loop.index }}</td>
+          <td>
+            <a href="/jobs/{{ row.job_id }}" style="font-weight:600; color:var(--ink-primary);">{{ row.title }}</a>
+            <div class="small-text muted">{{ row.company or "Unknown company" }}</div>
+          </td>
+          <td class="col-num">
+            {% if row.effective_score is not none %}
+              <span style="font-weight:650;">{{ "%.2f"|format(row.effective_score) }}</span>
+            {% else %}
+              <span class="muted">Pending</span>
+            {% endif %}
+          </td>
+          <td class="col-num">
+            {% if row.pre_score is not none %}{{ "%.2f"|format(row.pre_score) }}{% else %}<span class="muted">-</span>{% endif %}
+          </td>
+          <td class="col-num">
+            {% if row.post_score is not none %}{{ "%.2f"|format(row.post_score) }}{% else %}<span class="muted">-</span>{% endif %}
+          </td>
+          <td class="col-num">
+            {% if row.delta is not none %}
+              {% if row.delta > 0 %}
+                <span style="color:var(--pass); font-weight:600;">+{{ "%.2f"|format(row.delta) }}</span>
+              {% elif row.delta < 0 %}
+                <span style="color:var(--reject); font-weight:600;">{{ "%.2f"|format(row.delta) }}</span>
+              {% else %}
+                <span class="muted">0.00</span>
+              {% endif %}
+            {% else %}
+              <span class="muted">-</span>
+            {% endif %}
+          </td>
+          <td class="col-num" style="white-space:nowrap;">
+            {% if row.monthly_net_min is not none and row.monthly_net_max is not none %}
+              ${{ "{:,.0f}".format(row.monthly_net_min) }}-${{ "{:,.0f}".format(row.monthly_net_max) }}
+            {% else %}
+              <span class="muted">Unlisted</span>
+            {% endif %}
+          </td>
+          <td class="col-num" style="white-space:nowrap;">
+            {% if row.drive_minutes is not none %}{{ "%.0f"|format(row.drive_minutes) }} min{% else %}<span class="muted">-</span>{% endif %}
+          </td>
+          <td style="white-space:nowrap;">
+            <span class="pill">{{ row.status|stage_label }}</span>
+          </td>
+          <td style="text-align:right; white-space:nowrap;">
+            <a href="/jobs/{{ row.job_id }}" class="row-link">Open <span aria-hidden="true">&#8250;</span></a>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endif %}
+</section>
+{% endblock %}

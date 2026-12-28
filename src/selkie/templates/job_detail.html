@@ -1,0 +1,242 @@
+{% extends "base.html" %}
+
+{% block title %}{{ job.title }} | Selkie{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <div>
+    <a href="/compare" class="row-link" style="margin-bottom:4px;"><span aria-hidden="true">&#8249;</span> Compare &amp; grade</a>
+    <h1 class="page-title">{{ job.title }}</h1>
+  </div>
+  <div class="page-actions">
+    <form method="post" action="/jobs/{{ job.id }}/status" class="pill-row">
+      <label for="job-status" class="sr-only">Stage</label>
+      <select id="job-status" name="status" class="select select-sm">
+        {% for s in ([] if job.status in manual_statuses else [job.status]) + (manual_statuses | list) %}
+        <option value="{{ s }}" {% if job.status == s %}selected{% endif %}>{{ s|stage_label }}</option>
+        {% endfor %}
+      </select>
+      <button type="submit" class="btn btn-sm">Move</button>
+    </form>
+    {% if job.url %}
+    <a href="{{ job.url }}" target="_blank" rel="noopener noreferrer" class="btn btn-sm">Open posting</a>
+    {% endif %}
+    <form method="post" action="/jobs/{{ job.id }}/delete" onsubmit="return confirm('Delete this job? You cannot undo this.')">
+      <button type="submit" class="btn btn-reject-outline btn-sm">Delete</button>
+    </form>
+  </div>
+</div>
+
+<section class="glass-card">
+  <p class="meta-line" style="margin-top:0;">
+    <span>{{ job.company or "Unknown company" }}</span>
+    {% if job.location_raw %}
+    <span class="meta-sep" aria-hidden="true">&middot;</span>
+    <span>{{ job.location_raw }}</span>
+    {% endif %}
+    <span class="meta-sep" aria-hidden="true">&middot;</span>
+    <span>{{ job.status|stage_label }}</span>
+    {% if job.drive_minutes is not none %}
+    <span class="meta-sep" aria-hidden="true">&middot;</span>
+    <span class="num">{{ "%.0f"|format(job.drive_minutes) }} min drive</span>
+    {% endif %}
+    {% if job.hourly_min is not none or job.hourly_max is not none %}
+    <span class="meta-sep" aria-hidden="true">&middot;</span>
+    <span class="num">
+      ${{ "%.2f"|format(job.hourly_min if job.hourly_min is not none else job.hourly_max) }}{% if job.hourly_max is not none and job.hourly_min is not none and job.hourly_max != job.hourly_min %}-${{ "%.2f"|format(job.hourly_max) }}{% endif %}/hr
+    </span>
+    {% else %}
+    <span class="meta-sep" aria-hidden="true">&middot;</span>
+    <span class="inline-warn-badge">Pay unlisted</span>
+    {% endif %}
+    {% if job.monthly_net_min is not none and job.monthly_net_max is not none %}
+    <span class="meta-sep" aria-hidden="true">&middot;</span>
+    <span class="num" style="color:var(--pass); font-weight:500;">${{ "{:,.0f}".format(job.monthly_net_min) }}-${{ "{:,.0f}".format(job.monthly_net_max) }}/mo net</span>
+    {% endif %}
+    {% if scores.delta is not none %}
+    <span class="meta-sep" aria-hidden="true">&middot;</span>
+    <span class="num" style="font-weight:500; color:{% if scores.delta >= 0 %}var(--pass){% else %}var(--reject){% endif %};">
+      Delta {% if scores.delta > 0 %}+{% endif %}{{ "%.2f"|format(scores.delta) }}
+    </span>
+    {% endif %}
+  </p>
+
+  {% if job.ai_day_to_day or job.ai_privacy_note or job.ai_networking_note %}
+  <div class="ai-notes-grid">
+    {% if job.ai_day_to_day %}
+    <div class="ai-note-item"><span class="ai-note-label">Day-to-day:</span>{{ job.ai_day_to_day }}</div>
+    {% endif %}
+    {% if job.ai_privacy_note %}
+    <div class="ai-note-item"><span class="ai-note-label">Privacy:</span>{{ job.ai_privacy_note }}</div>
+    {% endif %}
+    {% if job.ai_networking_note %}
+    <div class="ai-note-item"><span class="ai-note-label">Networking:</span>{{ job.ai_networking_note }}</div>
+    {% endif %}
+  </div>
+  {% endif %}
+
+  {% if job.description %}
+  <details class="hairline-section" style="margin-top:14px; padding-top:12px;">
+    <summary style="cursor:pointer; font-size:0.84375rem; font-weight:500; color:var(--accent);">View full job description</summary>
+    <div class="description-block">{{ job.description }}</div>
+  </details>
+  {% endif %}
+</section>
+
+<section class="detail-two-col" aria-label="Pre and post interview grading">
+  {% for phase_key, phase_label, score_data in [
+    ("pre", "Pre-interview score", scores.pre),
+    ("post", "Post-interview score", scores.post)
+  ] %}
+  {% set init_pay = score_data.take_home_pay if score_data and score_data.take_home_pay is not none else 5 %}
+  {% set init_enjoy = score_data.enjoyability if score_data and score_data.enjoyability is not none else 5 %}
+  {% set init_travel = score_data.travel_distance if score_data and score_data.travel_distance is not none else 5 %}
+  {% set init_privacy = score_data.privacy_odds if score_data and score_data.privacy_odds is not none else 5 %}
+  {% set init_net = score_data.networking if score_data and score_data.networking is not none else 5 %}
+  <div class="glass-card">
+    <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; margin-bottom:14px; padding-bottom:10px; border-bottom:1px solid var(--hairline);">
+      <h2 class="section-heading" style="margin:0;">{{ phase_label }}</h2>
+      <span class="fit-readout num" id="weighted-readout-{{ phase_key }}">
+        {{ "%.2f"|format(score_data.weighted_total) if score_data and score_data.weighted_total is not none else "5.00" }}
+      </span>
+    </div>
+
+    <form method="post" action="/jobs/{{ job.id }}/scores" class="form-stack score-form" data-phase="{{ phase_key }}">
+      <input type="hidden" name="phase" value="{{ phase_key }}">
+
+      {% for field_name, field_label, val in [
+        ("take_home_pay", "Take-home pay", init_pay),
+        ("enjoyability", "Enjoyability", init_enjoy),
+        ("travel_distance", "Travel distance", init_travel),
+        ("privacy_odds", "Privacy (10 = lowest odds of seeing someone known)", init_privacy),
+        ("networking", "Networking", init_net)
+      ] %}
+      <div>
+        <label class="field-label" for="{{ phase_key }}-{{ field_name }}">{{ field_label }}</label>
+        <div class="slider-row">
+          <input
+            type="range"
+            min="1"
+            max="10"
+            step="0.1"
+            id="{{ phase_key }}-{{ field_name }}"
+            name="{{ field_name }}"
+            value="{{ '%g'|format(val|round(1)) }}"
+            class="range-input score-slider"
+            data-phase="{{ phase_key }}"
+            data-criterion="{{ field_name }}"
+          >
+          <span class="slider-readout" id="val-{{ phase_key }}-{{ field_name }}">{{ "%.1f"|format(val) }}</span>
+        </div>
+      </div>
+      {% endfor %}
+
+      <div>
+        <label class="field-label" for="{{ phase_key }}-notes">Scoring notes</label>
+        <textarea id="{{ phase_key }}-notes" name="notes" class="textarea" rows="2" placeholder="Observations about pay, commute, vibe, or privacy">{{ score_data.notes if score_data else "" }}</textarea>
+      </div>
+
+      <div>
+        <button type="submit" class="btn {% if phase_key == 'post' %}btn-primary{% endif %}">Save {{ phase_key }}-interview scores</button>
+      </div>
+    </form>
+  </div>
+  {% endfor %}
+</section>
+
+<section class="glass-card" id="interview-prep" aria-label="Interview prep sheet">
+  <div style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:12px; padding-bottom:14px; border-bottom:1px solid var(--hairline);">
+    <h2 class="section-heading" style="margin:0;">Interview prep sheet</h2>
+    <form method="post" action="/jobs/{{ job.id }}/interview-prep">
+      <button type="submit" class="btn btn-sm">
+        {% if prep and prep.role_questions %}Regenerate questions{% else %}Generate interview prep{% endif %}
+      </button>
+    </form>
+  </div>
+
+  {% if prep and prep.role_questions %}
+  <div class="detail-two-col" style="margin-top:18px;">
+    <div>
+      <h3 class="subsection-heading">8 standing questions</h3>
+      <ol class="question-list">
+        {% for q in prep.core_questions %}
+        <li>{{ q }}</li>
+        {% endfor %}
+      </ol>
+    </div>
+
+    <div>
+      <h3 class="subsection-heading">4 role-specific questions</h3>
+      <ol class="question-list">
+        {% for q in prep.role_questions %}
+        <li>{{ q }}</li>
+        {% endfor %}
+      </ol>
+    </div>
+  </div>
+  {% else %}
+  <p class="muted small-text" style="margin:14px 0 0;">
+    Click <strong>Generate interview prep</strong> to populate 8 standing questions and 4 questions tailored to this role.
+  </p>
+  {% endif %}
+
+  <form method="post" action="/jobs/{{ job.id }}/interview-notes" class="form-stack hairline-section">
+    <div>
+      <label class="field-label" for="interview-user-notes">Interview notes</label>
+      <textarea
+        id="interview-user-notes"
+        name="user_notes"
+        class="textarea"
+        rows="4"
+        placeholder="Capture answers from your conversation, pay confirmation, team impression, and schedule details"
+      >{{ prep.user_notes if prep else "" }}</textarea>
+    </div>
+    <div>
+      <button type="submit" class="btn btn-sm">Save interview notes</button>
+    </div>
+  </form>
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script>
+document.addEventListener("DOMContentLoaded", function () {
+  var weights = {{ weights | tojson }};
+
+  function updatePhaseReadout(phase) {
+    var form = document.querySelector('.score-form[data-phase="' + phase + '"]');
+    if (!form) return;
+    var criteria = ["take_home_pay", "enjoyability", "travel_distance", "privacy_odds", "networking"];
+    var totalW = 0;
+    var weightedSum = 0;
+
+    criteria.forEach(function (name) {
+      var input = form.querySelector('[name="' + name + '"]');
+      var val = input ? parseFloat(input.value) : 5;
+      var readout = document.getElementById("val-" + phase + "-" + name);
+      if (readout) {
+        readout.textContent = val.toFixed(1);
+      }
+      var w = parseFloat(weights[name] || 0);
+      totalW += w;
+      weightedSum += val * w;
+    });
+
+    var total = totalW > 0 ? (weightedSum / totalW) : 5;
+    var badge = document.getElementById("weighted-readout-" + phase);
+    if (badge) {
+      badge.textContent = total.toFixed(2);
+    }
+  }
+
+  document.querySelectorAll(".score-slider").forEach(function (slider) {
+    slider.addEventListener("input", function () {
+      updatePhaseReadout(slider.getAttribute("data-phase"));
+    });
+  });
+
+  updatePhaseReadout("pre");
+  updatePhaseReadout("post");
+});
+</script>
+{% endblock %}

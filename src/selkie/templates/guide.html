@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+
+{% block title %}Guide | Selkie{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <h1 class="page-title">How Selkie works</h1>
+  <div class="page-actions">
+    <form method="post" action="/jobs/seed-sample"><button type="submit" class="btn btn-primary btn-sm">Try with sample jobs</button></form>
+    <form method="post" action="/jobs/clear-samples"><button type="submit" class="btn btn-sm">Clear samples</button></form>
+  </div>
+</div>
+
+{% for title, href, body in [
+  ("1. Triage", "/", "Press Scan jobs. Press A for no. Press L to keep a job for review."),
+  ("2. Review", "/review", "Read the duties and requirements. Press 1 to 9, or 0 for 10, to rate how much you would enjoy it. Press L or Enter to approve. Press A or Delete for no."),
+  ("3. Rank", "/rank", "Jobs near the top right are your best mix of pay, enjoyment and short drive."),
+  ("4. Submit gate", "/submit", "Check the resume PDF. Assisted Fill types your details into the form. You press the final submit button yourself.")] %}
+<section class="glass-card">
+  <h2 class="section-heading"><a href="{{ href }}">{{ title }}</a></h2>
+  <p>{{ body }}</p>
+</section>
+{% endfor %}
+
+<section class="glass-card">
+  <h2 class="section-heading">Make it yours</h2>
+  <p><a href="/settings">Settings</a>: blocked title words, pay, drive time, places to avoid, and optional AI.</p>
+  <p><a href="/profile">Master profile</a>: your resume PDF and work history.</p>
+  <p><a href="/welcome">Run setup again</a></p>
+</section>
+{% endblock %}

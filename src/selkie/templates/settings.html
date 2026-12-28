@@ -1,0 +1,353 @@
+{% extends "base.html" %}
+
+{% block title %}Settings &amp; map | Selkie{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <h1 class="page-title">Settings &amp; map</h1>
+</div>
+
+<section class="glass-card" aria-label="AI account">
+  <h2 class="section-heading">AI (optional)</h2>
+  <p class="muted small-text">Selkie works with AI off. Scanning, filters, ranking, your resume PDF and Assisted Fill all still work.
+    AI adds better job summaries, requirement lists, a people score, a tailored resume and draft answers.</p>
+
+  <form method="post" action="/settings/ai" class="form-stack">
+    <div class="form-grid">
+      <div>
+        <label class="field-label" for="llm_provider">How should Selkie use AI?</label>
+        <select id="llm_provider" name="llm_provider" class="select">
+          {% for value, label in [
+            ("none", "Off (no AI)"),
+            ("codex_cli", "My ChatGPT account (needs the Codex app)"),
+            ("claude_cli", "My Claude account (needs Claude Code)"),
+            ("openai", "OpenAI API key"),
+            ("anthropic", "Anthropic API key"),
+            ("gemini", "Google Gemini API key"),
+            ("openai_compatible", "Other provider (OpenRouter, Groq, Mistral, Ollama...)"),
+            ("agy_cli", "My Google account (needs Antigravity)")] %}
+          <option value="{{ value }}" {% if ai_provider == value %}selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div>
+        <label class="field-label" for="llm_model">Model (blank = default, required for "Other")</label>
+        <input id="llm_model" name="llm_model" type="text" class="input" value="{{ ai_model }}">
+      </div>
+      <div>
+        <label class="field-label" for="api_key">API key {% if ai_key_saved %}(saved, blank keeps it){% endif %}</label>
+        <input id="api_key" name="api_key" type="password" class="input" autocomplete="off">
+      </div>
+      <div>
+        <label class="field-label" for="llm_base_url">Web address ("Other" only)</label>
+        <input id="llm_base_url" name="llm_base_url" type="text" inputmode="url" class="input" value="{{ ai_base_url }}" placeholder="https://openrouter.ai/api/v1">
+      </div>
+    </div>
+    <div class="pill-row">
+      <button type="submit" class="btn btn-primary btn-sm">Save AI choice</button>
+    </div>
+  </form>
+
+  {% if ai_provider in cli_providers %}
+  {% set app_name = {"claude_cli": "Claude Code", "codex_cli": "the Codex app (CLI)", "agy_cli": "Antigravity"}[ai_provider] %}
+  <p class="small-text">
+    {% if not cli_providers[ai_provider] %}App not found. Install {{ app_name }}, then reload.
+    {% elif ai_signed_in %}Signed in.
+    {% elif ai_signed_in == false %}Not signed in yet.
+    {% elif ai_provider != "agy_cli" %}The app did not start. Install {{ app_name }} again, then reload.{% endif %}
+  </p>
+  {% endif %}
+  <div class="pill-row">
+    {% if ai_provider in ("claude_cli", "codex_cli") %}
+    <form method="post" action="/settings/ai/login"><button type="submit" class="btn btn-sm">Sign in</button></form>
+    {% endif %}
+    {% if ai_provider != "none" %}
+    <form method="post" action="/settings/ai/test"><button type="submit" class="btn btn-sm">Test connection</button></form>
+    {% endif %}
+    {% if any_key_saved %}
+    <form method="post" action="/settings/ai/forget-keys"><button type="submit" class="btn btn-sm">Remove saved API keys</button></form>
+    {% endif %}
+  </div>
+</section>
+
+<section class="glass-card" aria-label="Blocked job title words">
+  <h2 class="section-heading">Job titles that are an automatic no</h2>
+  <p class="muted small-text">A job is rejected when its title has one of these words. "sales" does not block "Salesforce".</p>
+  <form method="post" action="/settings/blocked-titles" class="pill-row">
+    <label for="blocked_words" class="sr-only">Words to block</label>
+    <input id="blocked_words" name="words" type="text" class="input" placeholder="senior, manager, sales" required>
+    <button type="submit" class="btn btn-primary btn-sm">Block</button>
+  </form>
+  <div class="pill-row">
+    {% for word in prefs.title_dealbreakers %}
+    <form method="post" action="/settings/blocked-titles/remove">
+      <input type="hidden" name="word" value="{{ word }}">
+      <button type="submit" class="btn btn-sm btn-wrap" aria-label="Remove {{ word }}">{{ word }} &times;</button>
+    </form>
+    {% else %}
+    <span class="muted small-text">No blocked words yet.</span>
+    {% endfor %}
+  </div>
+  <div class="pill-row">
+    <span class="muted small-text">Quick add:</span>
+    {% for label, words in [("Senior and manager", "senior, manager, director, lead, supervisor"),
+                            ("Sales", "sales, telemarketer, canvasser"),
+                            ("Delivery and rides", "driver, delivery, dasher, courier"),
+                            ("Care work", "caregiver, nanny, behavior technician, home health")] %}
+    <form method="post" action="/settings/blocked-titles">
+      <input type="hidden" name="words" value="{{ words }}">
+      <button type="submit" class="btn btn-sm" title="{{ words }}">{{ label }}</button>
+    </form>
+    {% endfor %}
+  </div>
+</section>
+
+<section class="glass-card" aria-label="Search and scoring preferences">
+  <h2 class="section-heading">Preferences &amp; weights</h2>
+  <form method="post" action="/settings/preferences" class="form-stack"{% if unsaved %} data-unsaved{% endif %}>
+    <div class="settings-prefs-grid">
+      <div style="grid-column: span 2;">
+        <label class="field-label" for="home_address">Home address</label>
+        <input id="home_address" name="home_address" type="text" maxlength="300" class="input" value="{{ prefs.home_address }}" placeholder="Austin, TX">
+      </div>
+      <div>
+        <label class="field-label" for="home_lat">Home latitude</label>
+        <input id="home_lat" name="home_lat" type="number" step="any" min="-90" max="90" class="input num" value="{{ prefs.home_lat if prefs.home_lat is not none else '' }}" placeholder="Auto-geocode">
+      </div>
+      <div>
+        <label class="field-label" for="home_lng">Home longitude</label>
+        <input id="home_lng" name="home_lng" type="number" step="any" min="-180" max="180" class="input num" value="{{ prefs.home_lng if prefs.home_lng is not none else '' }}" placeholder="Auto-geocode">
+      </div>
+    </div>
+
+    <div class="settings-prefs-grid">
+      <div>
+        <label class="field-label" for="min_drive_minutes">Min drive (min)</label>
+        <input id="min_drive_minutes" name="min_drive_minutes" type="number" min="0" max="1440" class="input num" value="{{ prefs.min_drive_minutes }}" required>
+      </div>
+      <div>
+        <label class="field-label" for="max_drive_minutes">Max drive (min)</label>
+        <input id="max_drive_minutes" name="max_drive_minutes" type="number" min="1" max="1440" class="input num" value="{{ prefs.max_drive_minutes }}" required>
+      </div>
+      <div>
+        <label class="field-label" for="min_hourly_pay">Part-time min hourly ($)</label>
+        <input id="min_hourly_pay" name="min_hourly_pay" type="number" step="any" min="0" max="{{ max_number }}" class="input num" value="{{ prefs.min_hourly_pay }}" required>
+      </div>
+      <div>
+        <label class="field-label" for="full_time_min_hourly_pay">Full-time min hourly ($)</label>
+        <input id="full_time_min_hourly_pay" name="full_time_min_hourly_pay" type="number" step="any" min="0" max="{{ max_number }}" class="input num" value="{{ prefs.full_time_min_hourly_pay }}" required>
+      </div>
+      <div>
+        <label class="field-label" for="min_monthly_take_home">Min monthly net ($)</label>
+        <input id="min_monthly_take_home" name="min_monthly_take_home" type="number" step="any" min="0" max="{{ max_number }}" class="input num" value="{{ prefs.min_monthly_take_home }}" required>
+      </div>
+      <div>
+        <label class="field-label" for="min_hours_per_week">Part-time min hrs / wk</label>
+        <input id="min_hours_per_week" name="min_hours_per_week" type="number" step="0.5" min="0" max="{{ max_number }}" class="input num" value="{{ prefs.min_hours_per_week }}" required>
+      </div>
+      <div>
+        <label class="field-label" for="max_hours_per_week">Part-time max hrs / wk</label>
+        <input id="max_hours_per_week" name="max_hours_per_week" type="number" step="0.5" min="1" max="{{ max_number }}" class="input num" value="{{ prefs.max_hours_per_week }}" required>
+      </div>
+      <div>
+        <label class="field-label" for="effective_tax_rate">Effective tax rate</label>
+        <input id="effective_tax_rate" name="effective_tax_rate" type="number" step="0.01" min="0" max="0.9" class="input num" value="{{ prefs.effective_tax_rate }}" placeholder="0.15" required>
+      </div>
+    </div>
+    <p class="muted small-text" style="margin:-4px 0 0;">
+      No upper pay cap. Part-time jobs pass at ${{ "%.0f"|format(prefs.min_hourly_pay) }}+/hr; full-time jobs (30+ hrs/wk) pass at ${{ "%.0f"|format(prefs.full_time_min_hourly_pay) }}+/hr.
+    </p>
+
+    <div class="form-grid">
+      <div>
+        <label class="field-label" for="search_terms">Search terms</label>
+        <input id="search_terms" name="search_terms" type="text" class="input" value="{{ prefs.search_terms | join(', ') }}" placeholder="part time assistant, library assistant, lab technician">
+      </div>
+      <div>
+        <label class="field-label" for="dealbreakers">Also reject if the posting text says</label>
+        <input id="dealbreakers" name="dealbreakers" type="text" class="input" value="{{ prefs.dealbreakers | join(', ') }}" placeholder="cold calling, door to door, commission only">
+      </div>
+    </div>
+
+    <div class="hairline-section" style="margin-top:6px; padding-top:16px;">
+      <h3 class="subsection-heading">Rank equation weights</h3>
+      <p class="small-text muted" style="margin:-4px 0 10px;">
+        Controls how the <a href="/rank">Rank quadrant graph</a> weights Effective Pay, Enjoyability, and Commute (default 0.45 / 0.35 / 0.20).
+      </p>
+      <div class="form-grid" style="grid-template-columns: repeat(3, minmax(0, 1fr));">
+        <div>
+          <label class="field-label" for="rank_pay_weight">Effective pay</label>
+          <input id="rank_pay_weight" name="rank_pay_weight" type="number" step="0.05" min="0" max="{{ max_number }}" class="input num" value="{{ prefs.rank_pay_weight }}" required>
+        </div>
+        <div>
+          <label class="field-label" for="rank_enjoy_weight">Enjoyability</label>
+          <input id="rank_enjoy_weight" name="rank_enjoy_weight" type="number" step="0.05" min="0" max="{{ max_number }}" class="input num" value="{{ prefs.rank_enjoy_weight }}" required>
+        </div>
+        <div>
+          <label class="field-label" for="rank_commute_weight">Commute distance</label>
+          <input id="rank_commute_weight" name="rank_commute_weight" type="number" step="0.05" min="0" max="{{ max_number }}" class="input num" value="{{ prefs.rank_commute_weight }}" required>
+        </div>
+      </div>
+    </div>
+
+    <div class="hairline-section" style="margin-top:6px; padding-top:16px;">
+      <h3 class="subsection-heading">Scoring weights</h3>
+      <div class="settings-weights-grid">
+        <div>
+          <label class="field-label" for="weight_take_home_pay">Take-home pay</label>
+          <input id="weight_take_home_pay" name="weight_take_home_pay" type="number" step="0.05" min="0" max="{{ max_number }}" class="input num" value="{{ prefs.score_weights.take_home_pay }}" required>
+        </div>
+        <div>
+          <label class="field-label" for="weight_enjoyability">Enjoyability</label>
+          <input id="weight_enjoyability" name="weight_enjoyability" type="number" step="0.05" min="0" max="{{ max_number }}" class="input num" value="{{ prefs.score_weights.enjoyability }}" required>
+        </div>
+        <div>
+          <label class="field-label" for="weight_travel_distance">Travel distance</label>
+          <input id="weight_travel_distance" name="weight_travel_distance" type="number" step="0.05" min="0" max="{{ max_number }}" class="input num" value="{{ prefs.score_weights.travel_distance }}" required>
+        </div>
+        <div>
+          <label class="field-label" for="weight_privacy_odds">Privacy odds</label>
+          <input id="weight_privacy_odds" name="weight_privacy_odds" type="number" step="0.05" min="0" max="{{ max_number }}" class="input num" value="{{ prefs.score_weights.privacy_odds }}" required>
+        </div>
+        <div>
+          <label class="field-label" for="weight_networking">Networking</label>
+          <input id="weight_networking" name="weight_networking" type="number" step="0.05" min="0" max="{{ max_number }}" class="input num" value="{{ prefs.score_weights.networking }}" required>
+        </div>
+      </div>
+    </div>
+
+    <div class="pill-row">
+      <button type="submit" name="action" value="save" class="btn btn-primary btn-sm">Save preferences</button>
+      <button type="submit" name="action" value="geocode" class="btn btn-sm">Geocode home address &amp; save</button>
+    </div>
+  </form>
+</section>
+
+<section class="glass-card" aria-label="Avoid zones">
+  <h2 class="section-heading">Avoid zones</h2>
+  <p class="muted small-text" style="margin:-4px 0 14px;">
+    Click the map to fill coordinates, then add a radius in miles.
+  </p>
+
+  <div class="detail-two-col">
+    <div>
+      <div id="avoid-zone-map" class="map-frame map-frame-compact"></div>
+    </div>
+
+    <div class="form-stack">
+      <form method="post" action="/settings/avoid-zones" class="form-stack">
+        <div>
+          <label class="field-label" for="zone-name">Place name</label>
+          <input id="zone-name" name="name" type="text" class="input" placeholder="Gym" pattern=".*\S.*" required>
+        </div>
+        <div>
+          <label class="field-label" for="zone-address">Address</label>
+          <input id="zone-address" name="address" type="text" maxlength="300" class="input" placeholder="Optional if clicking map">
+        </div>
+        <div class="form-grid" style="grid-template-columns: repeat(3, minmax(0, 1fr));">
+          <div>
+            <label class="field-label" for="zone-lat">Latitude</label>
+            <input id="zone-lat" name="lat" type="number" step="any" min="-90" max="90" class="input num">
+          </div>
+          <div>
+            <label class="field-label" for="zone-lng">Longitude</label>
+            <input id="zone-lng" name="lng" type="number" step="any" min="-180" max="180" class="input num">
+          </div>
+          <div>
+            <label class="field-label" for="zone-radius">Radius (mi)</label>
+            <input id="zone-radius" name="radius_miles" type="number" step="0.5" min="0.5" max="{{ max_number }}" class="input num" value="3.0" required>
+          </div>
+        </div>
+        <div>
+          <button type="submit" class="btn btn-danger btn-sm">Add avoid zone</button>
+        </div>
+      </form>
+
+      <div class="hairline-section" style="margin-top:4px; padding-top:14px;">
+        <h3 class="subsection-heading">Active avoid zones</h3>
+        {% if not avoid_zones %}
+        <p class="muted small-text" style="margin:0;">No avoid zones configured yet.</p>
+        {% else %}
+        <div class="hairline-list">
+          {% for zone in avoid_zones %}
+          <div class="hairline-item" style="display:flex; justify-content:space-between; align-items:center; gap:12px;">
+            <div>
+              <div style="font-weight:500; font-size:0.9rem;">{{ zone.name }}</div>
+              <div class="small-text muted num">
+                {{ "%.2f"|format(zone.radius_miles) }} mi radius &middot; {{ "%.4f"|format(zone.lat) }}, {{ "%.4f"|format(zone.lng) }}
+              </div>
+            </div>
+            <form method="post" action="/settings/avoid-zones/{{ zone.id }}/delete">
+              <button type="submit" class="btn btn-reject-outline btn-sm">Delete</button>
+            </form>
+          </div>
+          {% endfor %}
+        </div>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script>
+document.addEventListener("DOMContentLoaded", function () {
+  if (typeof L === "undefined") {
+    return;
+  }
+
+  var zoneData = {{ zone_map_data | tojson }};
+  var centerLat = zoneData.home_lat !== null ? zoneData.home_lat : 39.8283;
+  var centerLng = zoneData.home_lng !== null ? zoneData.home_lng : -98.5795;
+
+  var map = L.map("avoid-zone-map").setView([centerLat, centerLng], 11);
+  L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+    maxZoom: 19,
+    attribution: "&copy; OpenStreetMap contributors"
+  }).addTo(map);
+
+  L.circleMarker([centerLat, centerLng], {
+    radius: 7,
+    color: "#ffffff",
+    weight: 2.5,
+    fillColor: "#0071e3",
+    fillOpacity: 1
+  }).addTo(map).bindPopup(escapeHtml(zoneData.home_address || "Home"));
+
+  (zoneData.avoid_zones || []).forEach(function (zone) {
+    L.circle([zone.lat, zone.lng], {
+      radius: zone.radius_miles * 1609.34,
+      color: "#c92a2a",
+      weight: 1.25,
+      fillColor: "#c92a2a",
+      fillOpacity: 0.12
+    }).addTo(map).bindPopup("Avoid: " + escapeHtml(zone.name) + " (" + zone.radius_miles + " mi)");
+  });
+
+  var draftPin = null;
+  var latInput = document.getElementById("zone-lat");
+  var lngInput = document.getElementById("zone-lng");
+
+  map.on("click", function (ev) {
+    var lat = ev.latlng.lat.toFixed(6);
+    var lng = ev.latlng.lng.toFixed(6);
+    if (latInput) latInput.value = lat;
+    if (lngInput) lngInput.value = lng;
+
+    if (draftPin) {
+      draftPin.setLatLng(ev.latlng);
+    } else {
+      draftPin = L.circleMarker(ev.latlng, {
+        radius: 7,
+        color: "#ffffff",
+        weight: 2,
+        fillColor: "#c92a2a",
+        fillOpacity: 0.95
+      }).addTo(map).bindPopup("New avoid zone center");
+    }
+    draftPin.openPopup();
+  });
+});
+</script>
+{% endblock %}

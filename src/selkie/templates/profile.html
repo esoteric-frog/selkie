@@ -1,0 +1,308 @@
+{% extends "base.html" %}
+
+{% block title %}Master profile | Selkie{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <h1 class="page-title">Master profile</h1>
+</div>
+
+<section class="glass-card" aria-label="Your resume PDF">
+  <h2 class="section-heading">Your resume PDF</h2>
+  <p class="muted small-text">{% if has_resume_pdf %}A PDF is saved. Selkie attaches it to every application you approve.{% else %}Upload your resume and Selkie attaches it as it is. No PDF? Selkie builds one from the details below.{% endif %}</p>
+  <form method="post" action="/profile/resume-pdf" enctype="multipart/form-data" class="pill-row">
+    <label for="resume" class="sr-only">Resume PDF</label>
+    <input id="resume" name="resume" type="file" accept="application/pdf" required>
+    <button type="submit" class="btn btn-primary btn-sm">Upload</button>
+  </form>
+  {% if has_resume_pdf %}
+  <form method="post" action="/profile/resume-pdf/delete"><button type="submit" class="btn btn-sm">Remove PDF</button></form>
+  {% endif %}
+</section>
+
+<section class="glass-card" aria-label="Core profile details">
+  <h2 class="section-heading">Contact, summary &amp; honesty rules</h2>
+  <form method="post" action="/profile" class="form-stack">
+    <div class="settings-prefs-grid">
+      <div>
+        <label class="field-label" for="full_name">Full name</label>
+        <input id="full_name" name="full_name" type="text" class="input" value="{{ profile.full_name }}">
+      </div>
+      <div>
+        <label class="field-label" for="email">Email</label>
+        <input id="email" name="email" type="email" class="input" value="{{ profile.email }}">
+      </div>
+      <div>
+        <label class="field-label" for="phone">Phone</label>
+        <input id="phone" name="phone" type="text" class="input" value="{{ profile.phone }}">
+      </div>
+      <div>
+        <label class="field-label" for="location">Location</label>
+        <input id="location" name="location" type="text" class="input" value="{{ profile.location }}" placeholder="Austin, TX">
+      </div>
+    </div>
+
+    <div>
+      <label class="field-label" for="summary">Professional summary</label>
+      <textarea id="summary" name="summary" class="textarea" rows="3">{{ profile.summary }}</textarea>
+    </div>
+
+    <div>
+      <label class="field-label" for="skills">Skills (comma-separated)</label>
+      <input id="skills" name="skills" type="text" class="input" value="{{ profile.skills | join(', ') }}" placeholder="Python, Cataloging, Archival Research, Audio Editing">
+    </div>
+
+    <div class="form-grid">
+      <div>
+        <label class="field-label" for="availability_notes">Availability notes</label>
+        <textarea id="availability_notes" name="availability_notes" class="textarea" rows="3">{{ profile.availability_notes }}</textarea>
+      </div>
+      <div>
+        <label class="field-label" for="honesty_rules">Honesty rules</label>
+        <textarea id="honesty_rules" name="honesty_rules" class="textarea" rows="3" placeholder="Never claim skills or dates not listed above.">{{ profile.honesty_rules }}</textarea>
+      </div>
+    </div>
+
+    <div>
+      <button type="submit" class="btn btn-primary btn-sm">Save master profile</button>
+    </div>
+  </form>
+</section>
+
+<section class="glass-card" aria-label="Experience entries">
+  <h2 class="section-heading">Experience</h2>
+  {% if not profile.experience %}
+  <p class="muted small-text" style="margin:0;">No experience entries saved yet.</p>
+  {% else %}
+  <div class="hairline-list">
+    {% for exp in profile.experience %}
+    <div class="hairline-item">
+      <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:12px;">
+        <div>
+          <div class="pill-row" style="margin-bottom:4px;">
+            <span class="pill is-accent">{{ exp.id }}</span>
+            <span style="font-weight:600; font-size:0.9375rem;">{{ exp.title }} at {{ exp.company }}</span>
+          </div>
+          <p class="small-text muted" style="margin:0;">
+            {% if exp.location %}{{ exp.location }} &middot; {% endif %}
+            <span class="num">{{ exp.start_date or "Start" }} to {{ exp.end_date or "Present" }}</span>
+          </p>
+        </div>
+        <form method="post" action="/profile/experience/{{ exp.id }}/delete">
+          <button type="submit" class="btn btn-reject-outline btn-sm">Remove</button>
+        </form>
+      </div>
+      {% if exp.highlights %}
+      <ul style="margin:8px 0 0; padding-left:18px; font-size:0.875rem; line-height:1.5;">
+        {% for h in exp.highlights %}
+        <li>{{ h }}</li>
+        {% endfor %}
+      </ul>
+      {% endif %}
+      <details style="margin-top:8px;">
+        <summary class="small-text">Edit</summary>
+        <form method="post" action="/profile/experience" class="form-stack" style="margin-top:8px;">
+          <input type="hidden" name="item_id" value="{{ exp.id }}">
+          <div class="form-grid">
+            <div><label class="field-label" for="exp-company-{{ exp.id }}">Company</label><input id="exp-company-{{ exp.id }}" name="company" class="input" value="{{ exp.company }}" pattern=".*\S.*" required></div>
+            <div><label class="field-label" for="exp-title-{{ exp.id }}">Title</label><input id="exp-title-{{ exp.id }}" name="title" class="input" value="{{ exp.title }}" pattern=".*\S.*" required></div>
+            <div><label class="field-label" for="exp-location-{{ exp.id }}">Location</label><input id="exp-location-{{ exp.id }}" name="location" class="input" value="{{ exp.location }}"></div>
+            <div><label class="field-label" for="exp-start-{{ exp.id }}">Start</label><input id="exp-start-{{ exp.id }}" name="start_date" class="input" value="{{ exp.start_date }}"></div>
+            <div><label class="field-label" for="exp-end-{{ exp.id }}">End</label><input id="exp-end-{{ exp.id }}" name="end_date" class="input" value="{{ exp.end_date }}"></div>
+          </div>
+          <label class="field-label" for="exp-hl-{{ exp.id }}">Highlights, one per line</label>
+          <textarea id="exp-hl-{{ exp.id }}" name="highlights" class="textarea" rows="4">{{ exp.highlights|join('\n') }}</textarea>
+          <div><button type="submit" class="btn btn-sm">Save changes</button></div>
+        </form>
+      </details>
+    </div>
+    {% endfor %}
+  </div>
+  {% endif %}
+
+  <form method="post" action="/profile/experience" class="form-stack hairline-section">
+    <h3 class="subsection-heading" style="margin-bottom:0;">Add experience</h3>
+    <div class="form-grid">
+      <div>
+        <label class="field-label" for="exp-company">Company</label>
+        <input id="exp-company" name="company" type="text" class="input" pattern=".*\S.*" required>
+      </div>
+      <div>
+        <label class="field-label" for="exp-title">Title</label>
+        <input id="exp-title" name="title" type="text" class="input" pattern=".*\S.*" required>
+      </div>
+      <div>
+        <label class="field-label" for="exp-location">Location</label>
+        <input id="exp-location" name="location" type="text" class="input">
+      </div>
+      <div>
+        <label class="field-label" for="exp-start">Start date</label>
+        <input id="exp-start" name="start_date" type="text" class="input" placeholder="2023-05">
+      </div>
+      <div>
+        <label class="field-label" for="exp-end">End date</label>
+        <input id="exp-end" name="end_date" type="text" class="input" placeholder="present">
+      </div>
+    </div>
+    <div>
+      <label class="field-label" for="exp-highlights">Highlights (one bullet per line)</label>
+      <textarea id="exp-highlights" name="highlights" class="textarea" rows="3"></textarea>
+    </div>
+    <div>
+      <button type="submit" class="btn btn-sm">Add experience</button>
+    </div>
+  </form>
+</section>
+
+<section class="glass-card" aria-label="Projects">
+  <h2 class="section-heading">Projects</h2>
+  {% if not profile.projects %}
+  <p class="muted small-text" style="margin:0;">No project entries saved yet.</p>
+  {% else %}
+  <div class="hairline-list">
+    {% for proj in profile.projects %}
+    <div class="hairline-item">
+      <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:12px;">
+        <div>
+          <div class="pill-row" style="margin-bottom:4px;">
+            <span class="pill is-accent">{{ proj.id }}</span>
+            <span style="font-weight:600; font-size:0.9375rem;">{{ proj.name }}</span>
+          </div>
+          {% if proj.summary %}
+          <p class="small-text muted" style="margin:0;">{{ proj.summary }}</p>
+          {% endif %}
+        </div>
+        <form method="post" action="/profile/projects/{{ proj.id }}/delete">
+          <button type="submit" class="btn btn-reject-outline btn-sm">Remove</button>
+        </form>
+      </div>
+      {% if proj.highlights %}
+      <ul style="margin:8px 0 0; padding-left:18px; font-size:0.875rem; line-height:1.5;">
+        {% for h in proj.highlights %}
+        <li>{{ h }}</li>
+        {% endfor %}
+      </ul>
+      {% endif %}
+      <details style="margin-top:8px;">
+        <summary class="small-text">Edit</summary>
+        <form method="post" action="/profile/projects" class="form-stack" style="margin-top:8px;">
+          <input type="hidden" name="item_id" value="{{ proj.id }}">
+          <div class="form-grid">
+            <div><label class="field-label" for="proj-name-{{ proj.id }}">Project name</label><input id="proj-name-{{ proj.id }}" name="name" class="input" value="{{ proj.name }}" pattern=".*\S.*" required></div>
+            <div><label class="field-label" for="proj-url-{{ proj.id }}">URL</label><input id="proj-url-{{ proj.id }}" name="url" type="url" class="input" value="{{ proj.url }}"></div>
+          </div>
+          <div><label class="field-label" for="proj-summary-{{ proj.id }}">Summary</label><input id="proj-summary-{{ proj.id }}" name="summary" class="input" value="{{ proj.summary }}"></div>
+          <label class="field-label" for="proj-hl-{{ proj.id }}">Highlights, one per line</label>
+          <textarea id="proj-hl-{{ proj.id }}" name="highlights" class="textarea" rows="4">{{ proj.highlights|join('\n') }}</textarea>
+          <div><button type="submit" class="btn btn-sm">Save changes</button></div>
+        </form>
+      </details>
+    </div>
+    {% endfor %}
+  </div>
+  {% endif %}
+
+  <form method="post" action="/profile/projects" class="form-stack hairline-section">
+    <h3 class="subsection-heading" style="margin-bottom:0;">Add project</h3>
+    <div class="form-grid">
+      <div>
+        <label class="field-label" for="proj-name">Project name</label>
+        <input id="proj-name" name="name" type="text" class="input" pattern=".*\S.*" required>
+      </div>
+      <div>
+        <label class="field-label" for="proj-url">URL</label>
+        <input id="proj-url" name="url" type="url" class="input" placeholder="https://example.com">
+      </div>
+    </div>
+    <div>
+      <label class="field-label" for="proj-summary">Summary</label>
+      <input id="proj-summary" name="summary" type="text" class="input">
+    </div>
+    <div>
+      <label class="field-label" for="proj-highlights">Highlights (one bullet per line)</label>
+      <textarea id="proj-highlights" name="highlights" class="textarea" rows="3"></textarea>
+    </div>
+    <div>
+      <button type="submit" class="btn btn-sm">Add project</button>
+    </div>
+  </form>
+</section>
+
+<section class="glass-card" aria-label="Education">
+  <h2 class="section-heading">Education</h2>
+  {% if not profile.education %}
+  <p class="muted small-text" style="margin:0;">No education entries saved yet.</p>
+  {% else %}
+  <div class="hairline-list">
+    {% for edu in profile.education %}
+    <div class="hairline-item">
+      <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:12px;">
+        <div>
+          <div class="pill-row" style="margin-bottom:4px;">
+            <span class="pill is-accent">{{ edu.id }}</span>
+            <span style="font-weight:600; font-size:0.9375rem;">{{ edu.institution }}</span>
+          </div>
+          <p class="small-text muted" style="margin:0;">
+            {{ edu.degree }} {{ edu.area }}
+            {% if edu.start_date or edu.end_date %} &middot; <span class="num">{{ edu.start_date }} to {{ edu.end_date }}</span>{% endif %}
+          </p>
+        </div>
+        <form method="post" action="/profile/education/{{ edu.id }}/delete">
+          <button type="submit" class="btn btn-reject-outline btn-sm">Remove</button>
+        </form>
+      </div>
+      <details style="margin-top:8px;">
+        <summary class="small-text">Edit</summary>
+        <form method="post" action="/profile/education" class="form-stack" style="margin-top:8px;">
+          <input type="hidden" name="item_id" value="{{ edu.id }}">
+          <div class="settings-weights-grid">
+            <div><label class="field-label" for="edu-inst-{{ edu.id }}">Institution</label><input id="edu-inst-{{ edu.id }}" name="institution" class="input" value="{{ edu.institution }}" pattern=".*\S.*" required></div>
+            <div><label class="field-label" for="edu-deg-{{ edu.id }}">Degree</label><input id="edu-deg-{{ edu.id }}" name="degree" class="input" value="{{ edu.degree }}"></div>
+            <div><label class="field-label" for="edu-area-{{ edu.id }}">Field of study</label><input id="edu-area-{{ edu.id }}" name="area" class="input" value="{{ edu.area }}"></div>
+            <div><label class="field-label" for="edu-start-{{ edu.id }}">Start</label><input id="edu-start-{{ edu.id }}" name="start_date" class="input" value="{{ edu.start_date }}"></div>
+            <div><label class="field-label" for="edu-end-{{ edu.id }}">End</label><input id="edu-end-{{ edu.id }}" name="end_date" class="input" value="{{ edu.end_date }}"></div>
+          </div>
+          <label class="field-label" for="edu-hl-{{ edu.id }}">Highlights, one per line</label>
+          <textarea id="edu-hl-{{ edu.id }}" name="highlights" class="textarea" rows="3">{{ edu.highlights|join('\n') }}</textarea>
+          <div><button type="submit" class="btn btn-sm">Save changes</button></div>
+        </form>
+      </details>
+    </div>
+    {% endfor %}
+  </div>
+  {% endif %}
+
+  <form method="post" action="/profile/education" class="form-stack hairline-section">
+    <h3 class="subsection-heading" style="margin-bottom:0;">Add education</h3>
+    <div class="settings-weights-grid">
+      <div>
+        <label class="field-label" for="edu-institution">Institution</label>
+        <input id="edu-institution" name="institution" type="text" class="input" pattern=".*\S.*" required>
+      </div>
+      <div>
+        <label class="field-label" for="edu-degree">Degree</label>
+        <input id="edu-degree" name="degree" type="text" class="input" placeholder="BS">
+      </div>
+      <div>
+        <label class="field-label" for="edu-area">Field of study</label>
+        <input id="edu-area" name="area" type="text" class="input" placeholder="Computer Science">
+      </div>
+      <div>
+        <label class="field-label" for="edu-start">Start date</label>
+        <input id="edu-start" name="start_date" type="text" class="input" placeholder="2020-08">
+      </div>
+      <div>
+        <label class="field-label" for="edu-end">End date</label>
+        <input id="edu-end" name="end_date" type="text" class="input" placeholder="2024-05">
+      </div>
+    </div>
+    <div>
+      <label class="field-label" for="edu-highlights">Highlights (one bullet per line)</label>
+      <textarea id="edu-highlights" name="highlights" class="textarea" rows="2"></textarea>
+    </div>
+    <div>
+      <button type="submit" class="btn btn-sm">Add education</button>
+    </div>
+  </form>
+</section>
+{% endblock %}

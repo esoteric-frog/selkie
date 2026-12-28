@@ -1,0 +1,93 @@
+{% extends "base.html" %}
+
+{% block title %}Set up | Selkie{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <h1 class="page-title">Set up Selkie</h1>
+  <div class="page-actions"><a class="btn btn-sm" href="/welcome/skip">Skip setup</a></div>
+</div>
+
+<form method="post" action="/welcome" enctype="multipart/form-data" class="form-stack" id="welcome-form">
+  <section class="glass-card form-stack" data-step>
+    <h2 class="section-heading">Where do you live?</h2>
+    <p class="muted small-text">Selkie uses this to work out drive time. It sends your address to OpenStreetMap, an online map service, to find it on the map. It sends map points to online route services to get drive times. A job scan sends your city to job sites.</p>
+    <label class="field-label" for="home_address">City or address</label>
+    <input id="home_address" name="home_address" class="input" maxlength="300" value="{{ prefs.home_address }}" placeholder="Austin, TX" pattern=".*\S.*" required>
+    <label class="field-label" for="max_drive_minutes">Longest drive (minutes)</label>
+    <input id="max_drive_minutes" name="max_drive_minutes" type="number" min="1" max="1440" class="input num" value="{{ prefs.max_drive_minutes }}" required>
+  </section>
+
+  <section class="glass-card form-stack" data-step>
+    <h2 class="section-heading">What work do you want?</h2>
+    <label class="field-label" for="search_terms">Jobs to search for (commas between them)</label>
+    <input id="search_terms" name="search_terms" class="input" value="{{ prefs.search_terms | join(', ') }}" placeholder="library assistant, lab technician">
+    <label class="field-label" for="min_hourly_pay">Lowest part-time pay per hour ($)</label>
+    <input id="min_hourly_pay" name="min_hourly_pay" type="number" step="any" min="0" max="{{ max_number }}" class="input num" value="{{ prefs.min_hourly_pay }}" required>
+    <label class="field-label" for="full_time_min_hourly_pay">Lowest full-time pay per hour ($)</label>
+    <input id="full_time_min_hourly_pay" name="full_time_min_hourly_pay" type="number" step="any" min="0" max="{{ max_number }}" class="input num" value="{{ prefs.full_time_min_hourly_pay }}" required>
+  </section>
+
+  <section class="glass-card form-stack" data-step>
+    <h2 class="section-heading">Which job titles are an automatic no?</h2>
+    <label class="field-label" for="blocked_titles">Words (commas between them)</label>
+    <input id="blocked_titles" name="blocked_titles" class="input" value="{{ prefs.title_dealbreakers | join(', ') }}" placeholder="senior, manager, sales">
+    <p class="muted small-text">You can change this any time in Settings or on the Triage page.</p>
+  </section>
+
+  <section class="glass-card form-stack" data-step>
+    <h2 class="section-heading">Add your resume</h2>
+    <label class="field-label" for="resume">Resume PDF (you can add it later)</label>
+    <input id="resume" name="resume" type="file" accept="application/pdf">
+    {% if not ai_on %}<p class="muted small-text">AI is off. Selkie works without it. To turn it on, open Settings after setup.</p>{% endif %}
+    <div class="pill-row"><button type="submit" class="btn btn-primary btn-sm">Finish setup</button></div>
+  </section>
+
+  <div class="pill-row" id="step-nav" hidden>
+    <button type="button" class="btn btn-sm" id="step-back">Back</button>
+    <button type="button" class="btn btn-primary btn-sm" id="step-next">Next</button>
+    <span class="muted small-text num" id="step-count" aria-live="polite"></span>
+  </div>
+</form>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+  var form = document.getElementById("welcome-form");
+  var steps = form.querySelectorAll("[data-step]");
+  var nav = document.getElementById("step-nav");
+  var back = document.getElementById("step-back");
+  var next = document.getElementById("step-next");
+  var current = 0;
+  function show(index) {
+    current = index;
+    steps.forEach(function (step, i) { step.hidden = i !== index; });
+    back.disabled = index === 0;
+    next.hidden = index === steps.length - 1;
+    document.getElementById("step-count").textContent = "Step " + (index + 1) + " of " + steps.length;
+  }
+  function go(index) {
+    show(index);
+    steps[index].querySelector("input").focus();
+  }
+  function advance() {
+    var fields = steps[current].querySelectorAll("input");
+    for (var i = 0; i < fields.length; i++) {
+      if (!fields[i].reportValidity()) return;
+    }
+    go(current + 1);
+  }
+  next.addEventListener("click", advance);
+  back.addEventListener("click", function () { go(current - 1); });
+  form.addEventListener("keydown", function (ev) {
+    if (ev.key === "Enter" && ev.target.tagName === "INPUT" && current < steps.length - 1) {
+      ev.preventDefault();
+      advance();
+    }
+  });
+  nav.hidden = false;
+  show(0);
+})();
+</script>
+{% endblock %}
